@@ -1,134 +1,209 @@
-// Zręcznościowy model jazdy (rower/bicycle model z ograniczeniem przyczepności bocznej).
-// Kierunek: heading h, przód = (sin h, cos h). Skręt w prawo zmniejsza h.
-import { stats } from './cars.js';
-import { CARS } from './cars.js';
+// Model jazdy: dynamiczny model "rowerowy" z oponami (kąty znoszenia, krzywa przyczepności
+// w stylu Pacejki), przenoszeniem masy przy hamowaniu/przyspieszaniu, elipsą tarcia,
+// napędem FWD/RWD/AWD i ręcznym. Przy małych prędkościach płynne przejście na model kinematyczny.
+// Układ: heading h, przód = (sin h, cos h), lewo = (cos h, -sin h). Prędkość kątowa r > 0 = skręt w lewo.
+import { stats, CARS } from './cars.js';
 
 const G = 9.81;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class CarPhysics {
   constructor(car) {
     this.setCar(car);
-    this.x = 0; this.z = 0; this.h = 0;
-    this.vx = 0; this.vz = 0; this.yaw = 0;
+    this.x = 0; this.z = 0; this.h = 0; this.y = 0;
+    this.u = 0; this.v = 0; this.r = 0; // prędkość wzdłużna, boczna (w lewo), kątowa
+    this.vx = 0; this.vz = 0;
     this.steer = 0; this.rpm = 900; this.gear = 1;
     this.wheelSpin = 0; this.slip = 0; this.offroad = false;
-    this.impact = 0;
+    this.impact = 0; this.ax = 0; this.ay = 0;
+    this.pitch = 0; this.pitchV = 0; this.roll = 0; this.rollV = 0;
+    this.onImpact = null; // callback(offset, side, normalX, normalZ, speed)
   }
   setCar(car) {
     this.car = car;
     this.s = stats(car);
     const spec = CARS[car.model];
-    this.len = spec.len; this.wid = spec.wid; this.wb = spec.len * 0.62; this.wheelR = spec.wheelR;
+    this.len = spec.len; this.wid = spec.wid; this.wheelR = spec.wheelR;
+    this.L = spec.len * 0.62;
+    // rozkład masy: przednionapędowe cięższe z przodu
+    const front = spec.drive === 'FWD' ? 0.6 : spec.drive === 'AWD' ? 0.56 : 0.52;
+    this.a = this.L * (1 - front); this.b = this.L * front; // odległość środka masy od osi przód/tył
+    this.Iz = this.s.mass * this.a * this.b * 1.15;
+    this.cgH = 0.5 - (car.tuning ? car.tuning.susp * 0.03 : 0);
   }
-  get speed() { return this.vx * Math.sin(this.h) + this.vz * Math.cos(this.h); }
+  get speed() { return this.u; }
 
   place(x, z, h) {
-    this.x = x; this.z = z; this.h = h; this.vx = this.vz = this.yaw = 0;
+    this.x = x; this.z = z; this.h = h; this.u = this.v = this.r = 0; this.vx = this.vz = 0;
+    this.steer = 0; this.ax = this.ay = 0;
+  }
+
+  syncWorldVel() {
+    const fx = Math.sin(this.h), fz = Math.cos(this.h), lx = Math.cos(this.h), lz = -Math.sin(this.h);
+    this.vx = this.u * fx + this.v * lx;
+    this.vz = this.u * fz + this.v * lz;
+  }
+  syncLocalVel() {
+    const fx = Math.sin(this.h), fz = Math.cos(this.h), lx = Math.cos(this.h), lz = -Math.sin(this.h);
+    this.u = this.vx * fx + this.vz * fz;
+    this.v = this.vx * lx + this.vz * lz;
+  }
+
+  // impuls w punkcie (px,pz względem środka auta, w świecie), wzdłuż normalnej n; zwraca prędkość uderzenia
+  applyImpulse(px, pz, nx, nz, restitution = 0.25, otherInvMass = 0, ovx = 0, ovz = 0) {
+    const m = this.s.mass;
+    this.lastJ = 0;
+    // prędkość punktu (względna): v + r * rot(p) - v_other, rot(x,z) = (z, -x)
+    const vpx = this.vx + this.r * pz - ovx, vpz = this.vz - this.r * px - ovz;
+    const vn = vpx * nx + vpz * nz;
+    if (vn >= 0) return 0;
+    const k = pz * nx - px * nz; // rot(p)·n
+    const j = -(1 + restitution) * vn / (1 / m + k * k / this.Iz + otherInvMass);
+    this.lastJ = j;
+    this.vx += j * nx / m; this.vz += j * nz / m;
+    this.r += j * k / this.Iz;
+    // tarcie styczne
+    const tx = -nz, tz = nx;
+    const vt = vpx * tx + vpz * tz;
+    const jt = clamp(-vt / (1 / m + 1 / this.Iz), -j * 0.5, j * 0.5);
+    this.vx += jt * tx / m; this.vz += jt * tz / m;
+    this.syncLocalVel();
+    return -vn;
   }
 
   update(dt, input, world) {
-    const s = this.s;
-    const fx = Math.sin(this.h), fz = Math.cos(this.h);
-    const rx = -fz, rz = fx; // wektor w bok
-    let f = this.vx * fx + this.vz * fz;
-    let lat = this.vx * rx + this.vz * rz;
-
+    const s = this.s, m = s.mass, dmg = this.dmg || { power: 1, grip: 1, pull: 0 };
     const surf = world ? world.surface(this.x, this.z) : 1;
+    this.surf = surf;
     this.offroad = surf === 3 || surf === 0;
-    const surfGrip = surf === 3 ? 0.72 : surf === 0 ? 0.9 : 1;
-    const surfDrag = surf === 3 ? 1.8 : 0;
+    const surfMu = surf === 3 ? 0.7 : surf === 5 ? 0.95 : surf === 0 ? 0.9 : 1;
+    const surfDrag = surf === 3 ? 1.6 : 0;
+    const mu = s.grip * surfMu * dmg.grip;
 
-    // --- napęd / hamowanie ---
-    const m = s.mass;
-    let force = 0;
+    // --- kierownica ---
+    const spd = Math.abs(this.u);
+    const maxSteer = Math.min(0.6, 1.2 * mu * G * this.L * (0.9 + 0.1 * s.handling) / Math.max(1, spd * spd));
+    const target = clamp(input.steer, -1, 1) * maxSteer;
+    const steerRate = (2.2 + 2.2 * s.handling) * (Math.abs(target) < Math.abs(this.steer) ? 1.6 : 1);
+    this.steer += clamp(target - this.steer, -steerRate * dt, steerRate * dt);
+    const delta = -this.steer + dmg.pull * 0.04; // + w lewo
+
+    // --- siły wzdłużne ---
     const thr = input.throttle, brk = input.brake;
-    const tractionMax = m * G * s.grip * surfGrip * (s.drive === 'AWD' ? 1.05 : 0.85);
+    let Fdrive = 0, Fbrake = 0;
     if (thr > 0) {
-      if (f > -0.5) {
-        const pw = s.power * 1000 * thr;
-        force += Math.min(tractionMax, pw / Math.max(Math.abs(f), 4));
-      } else {
-        force += m * G * 0.9 * s.brake * thr; // hamowanie z jazdy do tyłu
-      }
+      if (this.u > -0.5) Fdrive = Math.min(m * G * 1.2, s.power * 1000 * dmg.power * thr / Math.max(spd, 4));
+      else Fbrake += m * G * 0.9 * s.brake * thr;
     }
     if (brk > 0) {
-      if (f > 0.5) force -= m * G * 0.95 * s.brake * surfGrip * brk;
-      else force -= Math.min(tractionMax * 0.5, s.power * 400 * brk / Math.max(Math.abs(f), 3)) * (f > -9 ? 1 : 0);
+      if (this.u > 0.5) Fbrake += m * G * 1.0 * s.brake * brk;
+      else if (this.u > -7) Fdrive -= Math.min(m * G * 0.6, s.power * 450 * dmg.power * brk / Math.max(spd, 3));
     }
-    if (input.handbrake) force -= Math.sign(f) * m * G * 0.5;
-    // opory
-    force -= s.drag * f * Math.abs(f);
-    force -= Math.sign(f) * m * (0.15 + surfDrag) * Math.min(1, Math.abs(f));
-    const fPrev = f;
-    f += force / m * dt;
-    if (thr === 0 && (fPrev > 0) !== (f > 0) && Math.abs(fPrev) < 2) f = 0; // zatrzymanie
+    const Fdrag = s.drag * this.u * Math.abs(this.u) + Math.sign(this.u) * m * (0.12 + surfDrag) * Math.min(1, spd);
 
-    // --- skręt ---
-    const speedAbs = Math.abs(f);
-    const maxSteer = 0.6 / (1 + speedAbs * speedAbs / (520 * s.handling));
-    const target = input.steer * maxSteer;
-    const steerRate = 3.5 * s.handling;
-    this.steer += Math.max(-steerRate * dt, Math.min(steerRate * dt, target - this.steer));
+    // obciążenia osi z przenoszeniem masy
+    const Fzf = Math.max(0.1, m * G * this.b / this.L - m * this.ax * this.cgH / this.L);
+    const Fzr = Math.max(0.1, m * G * this.a / this.L + m * this.ax * this.cgH / this.L);
+    const driveF = s.drive === 'FWD' ? 1 : s.drive === 'RWD' ? 0 : 0.4;
+    // hamulce 65/35, ręczny tylko tył
+    const sgn = Math.sign(this.u) || 1;
+    let Fxf = Fdrive * driveF - Fbrake * 0.65 * sgn;
+    let Fxr = Fdrive * (1 - driveF) - Fbrake * 0.35 * sgn;
+    let muR = mu, muF = mu;
+    if (input.handbrake) { Fxr -= sgn * Math.min(Fzr * mu * 0.8, m * G * 0.6); muR *= 0.55; }
+    // elipsa tarcia
+    const maxF = Fzf * muF, maxR = Fzr * muR;
+    const wheelspinR = Math.abs(Fxr) > maxR, wheelspinF = Math.abs(Fxf) > maxF;
+    Fxf = clamp(Fxf, -maxF, maxF); Fxr = clamp(Fxr, -maxR, maxR);
+    const latF = Math.sqrt(Math.max(0, maxF * maxF - Fxf * Fxf)) * (wheelspinF ? 0.7 : 1);
+    const latR = Math.sqrt(Math.max(0, maxR * maxR - Fxr * Fxr)) * (wheelspinR ? 0.6 : 1);
 
-    let yawTarget = -f * Math.tan(this.steer) / this.wb;
-    let latMu = s.grip * surfGrip;
-    if (input.handbrake && speedAbs > 5) { latMu *= 0.32; yawTarget *= 1.5; }
-    // nadsterowność RWD przy gazie
-    if (s.drive === 'RWD' && thr > 0.5 && speedAbs > 8 && Math.abs(this.steer) > 0.05) { latMu *= 0.88; yawTarget *= 1.12; }
-    if (s.drive === 'FWD') yawTarget *= 0.94;
-    const yawResp = 7 * s.handling * Math.min(1, 0.4 + latMu);
-    this.yaw += (yawTarget - this.yaw) * Math.min(1, yawResp * dt);
-    if (speedAbs < 0.3) this.yaw *= 0.5;
+    // --- kąty znoszenia i siły boczne ---
+    const B = 9 * (0.8 + 0.2 * s.handling), C = 1.5;
+    const uAbs = Math.max(spd, 0.5);
+    const af = delta * sgn - Math.atan2(this.v + this.a * this.r, uAbs);
+    const ar = -Math.atan2(this.v - this.b * this.r, uAbs);
+    const Fyf = latF * Math.sin(C * Math.atan(B * af));
+    const Fyr = latR * Math.sin(C * Math.atan(B * ar));
 
-    // --- przyczepność boczna ---
-    const maxLat = latMu * G * dt * 1.15;
-    const corr = Math.max(-maxLat, Math.min(maxLat, lat));
-    this.slip = Math.abs(lat - corr) > 0.01 ? Math.min(1, Math.abs(lat) / 8) : Math.max(0, this.slip - dt * 3);
-    lat -= corr;
-    lat *= Math.exp(-0.3 * dt);
+    // --- równania ruchu ---
+    const cd = Math.cos(delta), sd = Math.sin(delta);
+    let du = (Fxf * cd - Fyf * sd + Fxr - Fdrag) / m + this.v * this.r;
+    let dv = (Fyf * cd + Fxf * sd + Fyr) / m - this.u * this.r;
+    let dr = (this.a * (Fyf * cd + Fxf * sd) - this.b * Fyr) / this.Iz;
 
-    this.h += this.yaw * dt;
-    const nfx = Math.sin(this.h), nfz = Math.cos(this.h);
-    const nrx = -nfz, nrz = nfx;
-    this.vx = f * nfx + lat * nrx;
-    this.vz = f * nfz + lat * nrz;
+    // model kinematyczny przy małej prędkości (stabilność, parkowanie)
+    const blend = this.u < -0.5 ? 0 : clamp((spd - 2) / 3, 0, 1);
+    const uPrev = this.u;
+    this.u += du * dt;
+    if (thr === 0 && brk === 0 && Math.sign(uPrev) !== Math.sign(this.u) && Math.abs(uPrev) < 1) this.u = 0;
+    if (brk > 0 && uPrev > 0 && this.u < 0 && thr === 0) this.u = 0; // hamowanie do zera, potem dopiero wsteczny
+    const vDyn = this.v + dv * dt, rDyn = this.r + dr * dt;
+    const rKin = this.u * Math.tan(delta) / this.L;
+    this.v = blend * vDyn + (1 - blend) * this.v * Math.max(0, 1 - 8 * dt);
+    this.r = blend * rDyn + (1 - blend) * rKin;
+    // drobne tłumienie + asystent stabilności (bez ręcznego): ogranicza obrót ponad to, co wynika ze skrętu
+    this.r *= 1 - 0.6 * dt;
+    if (!input.handbrake && blend > 0) {
+      const rMax = Math.abs(this.u * Math.tan(delta) / this.L) * 1.25 + 0.15;
+      if (Math.abs(this.r) > rMax) this.r += (Math.sign(this.r) * rMax - this.r) * Math.min(1, dt * 2.5);
+    }
+    this.ax = du; this.ay = dv + this.u * this.r;
+
+    this.h += this.r * dt;
+    this.syncWorldVel();
     this.x += this.vx * dt;
     this.z += this.vz * dt;
 
-    // --- kolizje (dwa okręgi: przód i tył) ---
+    // poślizg (do dźwięku i śladów)
+    const slipAng = Math.abs(ar) + Math.abs(af) * 0.5;
+    this.slip = spd > 4 ? clamp((slipAng - 0.08) * 4 + (wheelspinR || wheelspinF ? 0.5 : 0) + (input.handbrake ? 0.4 : 0), 0, 1) : 0;
+
+    // --- zawieszenie (sprężyna-tłumik) do przechyłów nadwozia ---
+    const k = 60 * (1 + 0.5 * (this.car.tuning ? this.car.tuning.susp : 0)), c = 9;
+    this.pitchV += (-this.ax * 0.006 - this.pitch * k - this.pitchV * c) * dt;
+    this.pitch += this.pitchV * dt;
+    this.rollV += (-this.ay * 0.007 - this.roll * k - this.rollV * c) * dt;
+    this.roll += this.rollV * dt;
+
+    // wysokość (krawężnik/chodnik)
+    const ty = surf === 5 ? 0.13 : 0;
+    this.y += (ty - this.y) * Math.min(1, dt * 18);
+
+    // --- kolizje ze ścianami (trzy okręgi) ---
     this.impact = 0;
     if (world) {
-      const r = this.wid * 0.5;
-      for (const off of [this.len * 0.27, -this.len * 0.27, 0]) {
-        const cx = this.x + nfx * off, cz = this.z + nfz * off;
-        const push = world.collideCircle(cx, cz, off === 0 ? r * 1.05 : r);
+      const fx = Math.sin(this.h), fz = Math.cos(this.h);
+      const rad = this.wid * 0.5;
+      for (const off of [this.len * 0.3, -this.len * 0.3, 0]) {
+        const cx = this.x + fx * off, cz = this.z + fz * off;
+        const push = world.collideCircle(cx, cz, off === 0 ? rad * 1.05 : rad);
         if (push) {
           this.x += push[0]; this.z += push[1];
           const l = Math.hypot(push[0], push[1]) || 1;
           const nx = push[0] / l, nz = push[1] / l;
-          const vn = this.vx * nx + this.vz * nz;
-          if (vn < 0) {
-            this.impact = Math.max(this.impact, -vn);
-            this.vx -= 1.3 * vn * nx; this.vz -= 1.3 * vn * nz;
-            this.vx *= 0.9; this.vz *= 0.9;
-            // obrót od uderzenia z boku
-            this.yaw += (off > 0 ? 1 : off < 0 ? -1 : 0) * (nx * nrx + nz * nrz) * vn * 0.04;
+          // punkt styku: krawędź okręgu
+          const px = fx * off - nx * rad, pz = fz * off - nz * rad;
+          const hit = this.applyImpulse(px, pz, nx, nz, 0.2);
+          if (hit > 0.5) {
+            this.impact = Math.max(this.impact, hit);
+            if (this.onImpact) this.onImpact(px, pz, nx, nz, hit);
           }
         }
       }
     }
 
     // --- obroty silnika (fikcyjna skrzynia 6-biegowa) ---
-    const v = Math.abs(this.speed);
+    const vabs = Math.abs(this.u);
     const top = s.vmax;
     const gears = [0, 0.22, 0.38, 0.54, 0.7, 0.85, 1.02];
     let g = 1;
-    while (g < 6 && v > gears[g] * top * 0.97) g++;
-    this.gear = f < -0.5 ? -1 : g;
+    while (g < 6 && vabs > gears[g] * top * 0.97) g++;
+    this.gear = this.u < -0.5 ? -1 : g;
     const lo = g === 1 ? 0 : gears[g - 1] * top, hi = gears[g] * top;
-    const t = Math.max(0, Math.min(1, (v - lo * 0.6) / (hi - lo * 0.6 + 0.01)));
-    const targetRpm = 900 + t * 6000 + (thr > 0 && v < 2 ? 1800 : 0);
+    const t = clamp((vabs - lo * 0.6) / (hi - lo * 0.6 + 0.01), 0, 1);
+    const targetRpm = 900 + t * 6000 + (thr > 0 && (vabs < 2 || wheelspinR || wheelspinF) ? 1800 : 0);
     this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 8);
-    this.wheelSpin += f * dt / this.wheelR;
+    this.wheelSpin += (this.u + (wheelspinR && thr ? 6 : 0)) * dt / this.wheelR;
   }
 }

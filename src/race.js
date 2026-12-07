@@ -257,11 +257,31 @@ export class Race {
         const push = (2.6 - d);
         phys.x += dx / d * push * 0.7; phys.z += dz / d * push * 0.7;
         const vn = (phys.vx * dx + phys.vz * dz) / d;
-        if (vn < 0) { phys.vx -= vn * dx / d * 1.2; phys.vz -= vn * dz / d * 1.2; }
+        if (vn < 0) { phys.vx -= vn * dx / d * 1.2; phys.vz -= vn * dz / d * 1.2; phys.syncLocalVel(); }
         a.v *= 0.97;
       }
       a.s += a.v * dt;
-      a.lane += (a.laneTarget - a.lane) * dt * 0.5;
+      // omijanie ruchu ulicznego: zmiana pasa albo hamowanie
+      const tr = this.game.traffic;
+      if (tr) {
+        const q = this.pointAt(a.s + 4);
+        const hx = q.x - p.x, hz = q.z - p.z, hl = Math.hypot(hx, hz) || 1;
+        const fx = hx / hl, fz = hz / hl, rx = -fz, rz = fx;
+        const ax = p.x + rx * a.lane, az = p.z + rz * a.lane;
+        for (const c of tr.cars) {
+          if (c.state === 'off') continue;
+          const ox = c.x - ax, oz = c.z - az;
+          const fwd = ox * fx + oz * fz;
+          if (fwd < 0 || fwd > 28) continue;
+          const lat = ox * rx + oz * rz;
+          if (Math.abs(lat) < 2.4) {
+            a.laneTarget = lat > 0 ? Math.max(-4, a.lane - 3.2) : Math.min(4, a.lane + 3.2);
+            if (fwd < 9) a.v = Math.min(a.v, Math.max(c.speed, 4));
+          }
+        }
+      }
+      a.lane += (a.laneTarget - a.lane) * Math.min(1, dt * 1.5);
+      if (Math.random() < dt * 0.2) a.laneTarget = (Math.random() - 0.5) * 3;
       if (a.s >= total) { a.done = true; a.finishTime = this.time; }
       this.placeAI(a, dt);
     }

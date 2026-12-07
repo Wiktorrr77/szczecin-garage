@@ -1,0 +1,213 @@
+import * as THREE from 'three';
+import { BOUNDS } from './world.js';
+
+// Niszczalne obiekty: drzewa (w parkach i szpalery wzdłuż ulic) oraz latarnie.
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+
+const STREET_TREES = /^(primary|secondary|tertiary|residential|unclassified)$/;
+const LAMP_ROADS = /^(trunk|primary|secondary|tertiary|residential|unclassified|living_street|pedestrian)$/;
+const ROAD_W = { trunk: 15, primary: 14, secondary: 12, tertiary: 10, residential: 8, unclassified: 7, living_street: 6, pedestrian: 6 };
+
+export class Props {
+  constructor(world, scene) {
+    this.world = world;
+    this.scene = scene;
+    this.cell = 16;
+    this.grid = new Map();
+    this.items = [];
+    this.falling = [];
+    this.place();
+    this.build();
+  }
+
+  free(x, z, minD) {
+    const ci = Math.floor(x / this.cell), cj = Math.floor(z / this.cell);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const a = this.grid.get(i * 100000 + j);
+      if (a) for (const p of a) if ((p.x - x) ** 2 + (p.z - z) ** 2 < minD * minD) return false;
+    }
+    return true;
+  }
+  add(type, x, z, scale, rot) {
+    if (x < BOUNDS.minX + 5 || x > BOUNDS.maxX - 5 || z < BOUNDS.minZ + 5 || z > BOUNDS.maxZ - 5) return;
+    const p = { type, x, z, scale, rot, state: 0, t: 0, dx: 0, dz: 0, idx: 0 };
+    const k = Math.floor(x / this.cell) * 100000 + Math.floor(z / this.cell);
+    let a = this.grid.get(k); if (!a) this.grid.set(k, a = []);
+    a.push(p);
+    this.items.push(p);
+  }
+
+  place() {
+    const W = this.world;
+    let seed = 1;
+    const rnd = () => hash(seed++);
+    // latarnie i drzewa wzdłuż ulic
+    for (const [t, , bridge, p] of W.data.roads) {
+      const lamp = LAMP_ROADS.test(t), tree = STREET_TREES.test(t) && !bridge;
+      if (!lamp && !tree) continue;
+      const w = (ROAD_W[t] || 7) / 2;
+      let acc = rnd() * 13, cnt = 0;
+      let side = rnd() > 0.5 ? 1 : -1;
+      for (let i = 0; i < p.length - 2; i += 2) {
+        const x0 = p[i], z0 = p[i + 1], x1 = p[i + 2], z1 = p[i + 3];
+        const l = Math.hypot(x1 - x0, z1 - z0); if (l < 0.1) continue;
+        const ux = (x1 - x0) / l, uz = (z1 - z0) / l;
+        let s = acc;
+        for (; s < l;) {
+          const bx = x0 + ux * s, bz = z0 + uz * s;
+          // latarnia przy krawężniku
+          if (lamp && cnt++ % 2 === 0) {
+            const off = w + 0.7;
+            const x = bx - uz * side * off, z = bz + ux * side * off;
+            const surf = W.surface(x, z);
+            if (surf !== 1 && surf !== 4 && surf !== 2 && this.free(x, z, 8)) this.add('lamp', x, z, 1, Math.atan2(uz * side, -ux * side));
+            side = -side;
+          }
+          // drzewa po obu stronach w szpalerze
+          if (tree) for (const sd of [1, -1]) {
+            if (rnd() < 0.5) continue;
+            const off = w + 2.3 + rnd() * 0.4;
+            const x = bx - uz * sd * off + ux * 6, z = bz + ux * sd * off + uz * 6;
+            const surf = W.surface(x, z);
+            if (surf === 1 || surf === 4 || surf === 2) continue;
+            if (W.surface(x + ux * 3, z + uz * 3) === 1 || W.surface(x - ux * 3, z - uz * 3) === 1) continue;
+            if (this.free(x, z, 6)) this.add('tree', x, z, 0.75 + rnd() * 0.45, rnd() * 6);
+          }
+          s += 15;
+        }
+        acc = s - l;
+      }
+    }
+    // drzewa w parkach i na trawnikach
+    let added = 0;
+    for (let tries = 0; tries < 90000 && added < 2500; tries++) {
+      const x = BOUNDS.minX + rnd() * (BOUNDS.maxX - BOUNDS.minX), z = BOUNDS.minZ + rnd() * (BOUNDS.maxZ - BOUNDS.minZ);
+      if (W.surface(x, z) !== 3) continue;
+      if (W.surface(x + 4, z) === 1 || W.surface(x - 4, z) === 1 || W.surface(x, z + 4) === 1 || W.surface(x, z - 4) === 1) continue;
+      if (!this.free(x, z, 4.5)) continue;
+      this.add('tree', x, z, 0.7 + rnd() * 0.8, rnd() * 6);
+      added++;
+    }
+  }
+
+  build() {
+    const trees = this.items.filter(p => p.type === 'tree'), lamps = this.items.filter(p => p.type === 'lamp');
+    this.trees = trees; this.lamps = lamps;
+    // drzewo: pień + dwie bryły korony (różne odcienie przez kolor instancji)
+    const trunkG = new THREE.CylinderGeometry(0.2, 0.32, 3.2, 6); trunkG.translate(0, 1.6, 0);
+    const crownG = new THREE.IcosahedronGeometry(2.4, 0); crownG.translate(0, 4.8, 0);
+    const crown2 = new THREE.IcosahedronGeometry(1.7, 0); crown2.translate(0.6, 6.2, 0.3);
+    const crownM = mergeGeoms([crownG, crown2]);
+    this.trunkMesh = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 }), trees.length);
+    this.crownMesh = new THREE.InstancedMesh(crownM, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), trees.length);
+    const col = new THREE.Color();
+    trees.forEach((p, i) => {
+      p.idx = i;
+      this.crownMesh.setColorAt(i, col.setHSL(0.24 + hash(i) * 0.1, 0.45 + hash(i + 1) * 0.15, 0.22 + hash(i + 2) * 0.12));
+    });
+    // latarnia: słup + wysięgnik, oprawa świecąca
+    const pole = new THREE.CylinderGeometry(0.08, 0.13, 6, 6); pole.translate(0, 3, 0);
+    const arm = new THREE.BoxGeometry(0.08, 0.08, 1.4); arm.translate(0, 5.9, 0.65);
+    const base = new THREE.CylinderGeometry(0.2, 0.22, 0.6, 6); base.translate(0, 0.3, 0);
+    const poleM = mergeGeoms([pole, arm, base]);
+    const headG = new THREE.BoxGeometry(0.35, 0.16, 0.6); headG.translate(0, 5.82, 1.3);
+    this.poleMesh = new THREE.InstancedMesh(poleM, new THREE.MeshStandardMaterial({ color: 0x2f3438, roughness: 0.5, metalness: 0.6 }), lamps.length);
+    this.headMesh = new THREE.InstancedMesh(headG, new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xffe9a8, emissiveIntensity: 0.5 }), lamps.length);
+    lamps.forEach((p, i) => { p.idx = i; });
+    for (const m of [this.trunkMesh, this.crownMesh, this.poleMesh]) m.castShadow = true;
+    this.scene.add(this.trunkMesh, this.crownMesh, this.poleMesh, this.headMesh);
+    this.reset();
+  }
+
+  matrixFor(p, out) {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rot);
+    if (p.state > 0) {
+      // przewracanie wokół podstawy, w kierunku uderzenia
+      const axis = new THREE.Vector3(p.dz, 0, -p.dx).normalize();
+      const fall = new THREE.Quaternion().setFromAxisAngle(axis, p.ang);
+      q.premultiply(fall);
+    }
+    const s = p.type === 'tree' ? p.scale : 1;
+    return out.compose(new THREE.Vector3(p.x, p.state === 2 ? -0.05 : 0, p.z), q, new THREE.Vector3(s, s, s));
+  }
+  writeMatrix(p) {
+    const m = this.matrixFor(p, new THREE.Matrix4());
+    if (p.type === 'tree') { this.trunkMesh.setMatrixAt(p.idx, m); this.crownMesh.setMatrixAt(p.idx, m); }
+    else { this.poleMesh.setMatrixAt(p.idx, m); this.headMesh.setMatrixAt(p.idx, m); }
+  }
+  flush() {
+    for (const m of [this.trunkMesh, this.crownMesh, this.poleMesh, this.headMesh]) m.instanceMatrix.needsUpdate = true;
+  }
+  reset() {
+    for (const p of this.items) { p.state = 0; p.ang = 0; p.t = 0; this.writeMatrix(p); }
+    this.falling = [];
+    this.flush();
+    if (this.crownMesh.instanceColor) this.crownMesh.instanceColor.needsUpdate = true;
+  }
+
+  // kolizja auta z obiektami; zwraca listę zdarzeń {type, broke, speed}
+  collide(phys, onHit) {
+    const r = phys.wid * 0.55;
+    const fx = Math.sin(phys.h), fz = Math.cos(phys.h);
+    const ci = Math.floor(phys.x / this.cell), cj = Math.floor(phys.z / this.cell);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const a = this.grid.get(i * 100000 + j);
+      if (!a) continue;
+      for (const p of a) {
+        if (p.state !== 0) continue;
+        for (const off of [phys.len * 0.3, -phys.len * 0.3, 0]) {
+          const cx = phys.x + fx * off, cz = phys.z + fz * off;
+          const pr = p.type === 'tree' ? 0.3 * p.scale + 0.1 : 0.18;
+          const dx = cx - p.x, dz = cz - p.z, d = Math.hypot(dx, dz);
+          if (d > r + pr || d < 1e-4) continue;
+          const nx = dx / d, nz = dz / d;
+          const vn = -(phys.vx * nx + phys.vz * nz);
+          const speed = Math.hypot(phys.vx, phys.vz);
+          // latarnie łamią się zawsze przy >12 km/h, drzewa przy >45 km/h (grubsze później)
+          const breakAt = p.type === 'lamp' ? 3.5 : 12.5 * p.scale;
+          if (vn > breakAt * 0.6 && speed > breakAt) {
+            p.state = 1; p.ang = 0; p.angV = 0.6 + speed * 0.05;
+            p.dx = phys.vx / speed; p.dz = phys.vz / speed;
+            this.falling.push(p);
+            // utrata prędkości zależna od masy obiektu
+            const keep = p.type === 'lamp' ? 0.82 : 0.55;
+            phys.vx *= keep; phys.vz *= keep; phys.r *= 0.5;
+            phys.syncLocalVel();
+            if (onHit) onHit(p, true, vn, off, nx, nz);
+          } else {
+            // twarde zderzenie
+            phys.x += nx * (r + pr - d); phys.z += nz * (r + pr - d);
+            const hit = phys.applyImpulse(fx * off - nx * r, fz * off - nz * r, nx, nz, 0.25);
+            if (hit > 1 && onHit) onHit(p, false, hit, off, nx, nz);
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  update(dt) {
+    if (!this.falling.length) return;
+    for (const p of this.falling) {
+      p.angV += dt * 3.5;
+      p.ang = Math.min(Math.PI / 2 - (p.type === 'tree' ? 0.12 : 0.03), p.ang + p.angV * dt);
+      if (p.ang >= Math.PI / 2 - (p.type === 'tree' ? 0.12 : 0.03)) p.state = 2;
+      this.writeMatrix(p);
+    }
+    this.falling = this.falling.filter(p => p.state === 1);
+    this.flush();
+  }
+}
+
+export function mergeGeoms(list) {
+  const pos = [], nor = [];
+  for (let g of list) {
+    g = g.index ? g.toNonIndexed() : g;
+    pos.push(...g.attributes.position.array);
+    nor.push(...g.attributes.normal.array);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}

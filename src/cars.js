@@ -97,6 +97,7 @@ export function newCar(model, id) {
     decalText: 'SZCZECIN', number: Math.floor(Math.random() * 98) + 1,
     neon: 'none', drop: 0,
     tuning: { engine: 0, tires: 0, susp: 0, brakes: 0, weight: 0 },
+    damage: { front: 0, rear: 0, left: 0, right: 0 }, dents: [],
     unlocked: ['finish:gloss', 'rim:steel', 'spoiler:none', 'decal:none', 'neon:none', 'spoiler:' + (c.defaultSpoiler || 'none')],
   };
 }
@@ -124,4 +125,26 @@ export function ratings(car) {
     'Prowadzenie': Math.min(100, (s.grip * s.handling - 0.8) * 110),
     'Hamowanie': Math.min(100, s.brake * 55 * s.grip),
   };
+}
+
+// Wpływ uszkodzeń na jazdę
+export function damageEffects(car) {
+  const d = car.damage || { front: 0, rear: 0, left: 0, right: 0 };
+  const wrecked = d.front >= 100 || d.rear >= 100 || d.left >= 100 || d.right >= 100;
+  let power = 1 - 0.55 * d.front / 100 - 0.15 * d.rear / 100;
+  if (wrecked) power = Math.min(power, 0.3);
+  return {
+    power: Math.max(0.2, power),
+    grip: 1 - 0.14 * (d.left + d.right) / 200,
+    pull: (d.left - d.right) / 100, // auto ściąga na stronę uszkodzonego zawieszenia
+    smoke: Math.max(0, (d.front - 30) / 70),
+    wrecked,
+    total: (d.front + d.rear + d.left + d.right) / 4,
+  };
+}
+
+export function repairPrice(car) {
+  const d = car.damage || {};
+  const sum = (d.front || 0) + (d.rear || 0) + (d.left || 0) + (d.right || 0);
+  return Math.round(sum * (3 + CARS[car.model].price / 8000) / 10) * 10;
 }

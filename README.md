@@ -12,7 +12,11 @@ Mapa (ulice, kamienice, parki, Odra) jest generowana z danych **OpenStreetMap**.
 - **Wiele zapisanych aut:** każde auto ma osobną konfigurację, zapis w `localStorage` przeglądarki.
 - **5 wyścigów** z punktami kontrolnymi na prawdziwych ulicach: Wały Chrobrego, pl. Grunwaldzki, Jasne Błonia, Trasa Zamkowa i Wielka Pętla. 3 przeciwników AI.
 - **Ekonomia:** nagrody za miejsca na podium → nowe auta i części.
-- Jazda swobodna po mieście, minimapa, dźwięk silnika (WebAudio), obsługa pada.
+- Jazda swobodna po mieście z fotoradarami, minimapa, dźwięk silnika (WebAudio), obsługa pada i ekranu dotykowego.
+- **Realistyczne miasto:** chodniki z krawężnikami, asfalt, linie i przejścia dla pieszych, szpalery drzew i latarnie.
+- **Ruch uliczny:** 40 aut jeżdżących prawym pasem, zwalniających na skrzyżowaniach i przed przeszkodami.
+- **Fizyka:** model opon (kąty znoszenia), przenoszenie masy, elipsa tarcia, napęd FWD/RWD/AWD, ręczny, zawieszenie.
+- **Zniszczenia:** latarnie i drzewa przewracają się po uderzeniu, auta dostają wgnieceń, dymią, tracą moc i ściągają na bok; naprawa w garażu.
 
 ## Sterowanie
 | Klawisz | Akcja |
@@ -48,6 +52,9 @@ src/race.js      trasy wyścigów (Dijkstra po grafie ulic), checkpointy, AI
 src/ui.js        menu, garaż, salon, lista wyścigów
 src/save.js      zapis gry
 src/audio.js     dźwięk silnika i efekty
+src/props.js     niszczalne drzewa i latarnie
+src/traffic.js   ruch uliczny
+src/effects.js   dym, iskry, odłamki, ślady opon
 ```
 
 ## Licencje

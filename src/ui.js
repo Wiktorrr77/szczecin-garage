@@ -1,4 +1,4 @@
-import { CARS, PAINTS, FINISHES, RIMS, SPOILERS, DECALS, NEONS, TUNING, tuningPrice, ratings, stats, newCar } from './cars.js';
+import { CARS, PAINTS, FINISHES, RIMS, SPOILERS, DECALS, NEONS, TUNING, tuningPrice, ratings, stats, newCar, damageEffects, repairPrice } from './cars.js';
 import { RACES } from './race.js';
 import { fmtTime } from './main.js';
 import { resetSave } from './save.js';
@@ -85,11 +85,21 @@ export function initUI(game) {
         const sel = c.id === car.id;
         h += `<div class="card ${sel ? 'on' : ''}" data-car="${c.id}">
           <h3><span style="display:inline-block;width:14px;height:14px;border-radius:3px;background:${c.paint};vertical-align:-1px"></span> ${esc(c.name)}</h3>
-          <p>${CARS[c.model].name} · tuning: ${Object.values(c.tuning).reduce((a, b) => a + b, 0)}/15</p>
+          <p>${CARS[c.model].name} · tuning: ${Object.values(c.tuning).reduce((a, b) => a + b, 0)}/15 · stan: ${100 - Math.round(damageEffects(c).total)}%</p>
           ${sel ? '<p style="color:#ffcc00">✔ Wybrane do jazdy</p>' : ''}</div>`;
       }
-      h += `</div><div class="sect">Nazwa auta</div><div class="row"><input type="text" id="carName" maxlength="20" value="${esc(car.name)}"></div>`;
-      const sell = Math.round(CARS[car.model].price * 0.5 + 300);
+      h += `</div>`;
+      const de = damageEffects(car), d = car.damage || {};
+      const rp = repairPrice(car);
+      h += `<div class="sect">Warsztat</div>`;
+      if (rp > 0) {
+        const bar = (n, v) => `<div class="stat"><span>${n}</span><div class="sb"><div style="width:${Math.max(2, v)}%;background:${v > 60 ? '#ff5a5a' : v > 25 ? '#ffcc00' : '#7dff8a'}"></div></div></div>`;
+        h += bar('Przód / silnik', d.front || 0) + bar('Tył', d.rear || 0) + bar('Lewy bok', d.left || 0) + bar('Prawy bok', d.right || 0);
+        h += `<p class="small">${de.wrecked ? 'Auto jest rozbite i ledwo jedzie.' : `Moc: ${Math.round(de.power * 100)}%, przyczepność: ${Math.round(de.grip * 100)}%${Math.abs(de.pull) > 0.1 ? ', auto ściąga na bok' : ''}.`}</p>
+          <div class="row"><button class="big" id="repair" ${game.save.money < rp ? 'disabled' : ''}>Napraw auto – ${zl(rp)}</button></div>`;
+      } else h += `<p class="small">Auto jest sprawne, bez uszkodzeń.</p>`;
+      h += `<div class="sect">Nazwa auta</div><div class="row"><input type="text" id="carName" maxlength="20" value="${esc(car.name)}"></div>`;
+      const sell = Math.max(200, Math.round(CARS[car.model].price * 0.5 + 300 - repairPrice(car)));
       h += `<div class="row"><button id="sellCar" ${game.save.cars.length < 2 ? 'disabled' : ''}>Sprzedaj to auto (+${zl(sell)})</button></div>`;
       h += `<div class="sect">Zapis gry</div><div class="row small">Wygrane: ${game.save.wins} / wyścigi: ${game.save.races}</div>
         <div class="row"><button id="resetSave">Zacznij od nowa</button></div>`;
@@ -147,11 +157,18 @@ export function initUI(game) {
     on('sellCar', 'click', () => {
       if (game.save.cars.length < 2) return;
       if (!confirmInline('sellCar', 'Na pewno sprzedać? Kliknij ponownie')) return;
-      const sell = Math.round(CARS[car.model].price * 0.5 + 300);
+      const sell = Math.max(200, Math.round(CARS[car.model].price * 0.5 + 300 - repairPrice(car)));
       game.save.money += sell;
       game.save.cars = game.save.cars.filter(c => c !== car);
       game.save.current = game.save.cars[0].id;
       updateMoney(true); changed();
+    });
+    on('repair', 'click', () => {
+      const rp = repairPrice(car);
+      if (game.save.money < rp) return;
+      game.save.money -= rp;
+      car.damage = { front: 0, rear: 0, left: 0, right: 0 }; car.dents = [];
+      game.audio.cash(); updateMoney(true); changed();
     });
     on('resetSave', 'click', () => {
       if (!confirmInline('resetSave', 'Kliknij ponownie, aby usunąć cały postęp')) return;
@@ -212,7 +229,7 @@ export function initUI(game) {
   }
 
   function renderRaces() {
-    let h = `<p class="small" style="margin:0">Jedziesz autem: <b>${esc(game.car.name)}</b> (${CARS[game.car.model].name}). Nagroda: 1. miejsce 100%, 2. – 50%, 3. – 25%.</p>`;
+    let h = `<p class="small" style="margin:0">Jedziesz autem: <b>${esc(game.car.name)}</b> (${CARS[game.car.model].name}). Nagroda: 1. miejsce 100%, 2. – 50%, 3. – 25%.${damageEffects(game.car).total > 15 ? ' <b style="color:#ff7a7a">Auto jest uszkodzone – napraw je w garażu!</b>' : ''}</p>`;
     RACES.forEach((r, i) => {
       const route = r._route;
       const km = route ? (route.length * (r.laps || 1) / 1000).toFixed(1) : '?';

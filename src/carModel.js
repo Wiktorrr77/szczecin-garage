@@ -37,13 +37,20 @@ const tailMat = new THREE.MeshStandardMaterial({ color: 0xaa0000, emissive: 0xff
 const chromeMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 1, roughness: 0.2 });
 
 function shapeFrom(pts, L, H) {
+  // zagęszczenie konturu, żeby wgniecenia miały gdzie się odkształcać
   const s = new THREE.Shape();
-  pts.forEach(([x, y], i) => (i ? s.lineTo(x * L, y * H) : s.moveTo(x * L, y * H)));
+  const P = pts.map(([x, y]) => [x * L, y * H]);
+  s.moveTo(P[0][0], P[0][1]);
+  for (let i = 1; i <= P.length; i++) {
+    const a = P[i - 1], b = P[i % P.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.22));
+    for (let k = 1; k <= n; k++) if (i < P.length || k < n) s.lineTo(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n);
+  }
   return s;
 }
 function extrude(pts, L, H, width, bevel = 0.05) {
   const g = new THREE.ExtrudeGeometry(shapeFrom(pts, L, H), {
-    depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, steps: 1,
+    depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, steps: 7,
   });
   g.translate(0, 0, -(width - bevel * 2) / 2);
   return g;
@@ -211,9 +218,11 @@ export function buildCar(car) {
   for (const z of [-1, 1]) {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.34), lightMat);
     hl.position.set(L * 0.5 + 0.06, H * 0.42, z * W * 0.33);
+    hl.userData.part = 'hl';
     inner.add(hl);
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.36), tailMat);
     tl.position.set(-L * 0.5 - 0.06, H * 0.48, z * W * 0.33);
+    tl.userData.part = 'tl';
     inner.add(tl);
   }
   // grill, zderzaki
@@ -221,13 +230,14 @@ export function buildCar(car) {
   grill.position.set(L * 0.5 + 0.06, H * 0.36, 0); inner.add(grill);
   for (const s of [-1, 1]) {
     const bump = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, W * 0.96), darkMat);
-    bump.position.set(s * (L * 0.5 + 0.07), H * 0.24, 0); inner.add(bump);
+    bump.position.set(s * (L * 0.5 + 0.07), H * 0.24, 0); bump.userData.part = s > 0 ? 'bumpF' : 'bumpR'; inner.add(bump);
   }
   // wydech
   const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 8), chromeMat);
   ex.rotation.z = Math.PI / 2; ex.position.set(-L * 0.5 - 0.12, H * 0.2, W * 0.3); inner.add(ex);
 
   // spoiler
+  const spoilerStart = inner.children.length;
   const deckX = prof.deck * L, deckY = prof.deckY * H;
   if (car.spoiler === 'lip') {
     const lip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, W * 0.85), paint);
@@ -247,6 +257,7 @@ export function buildCar(car) {
     }
   }
 
+  for (let i = spoilerStart; i < inner.children.length; i++) inner.children[i].userData.part = 'spoiler';
   // naklejki
   if (car.decal && car.decal !== 'none') {
     if (car.decal === 'stripes') {
@@ -303,6 +314,7 @@ export function buildCar(car) {
   }
   // wnęki kół (ciemne)
   root.userData = { wheels, pivots, body, wheelR: r, wheelBase: wb, len: L, wid: W };
+  applyDamage(root, car);
   return root;
 }
 
@@ -312,4 +324,76 @@ export function disposeCar(obj) {
     if (o.material && o.material.map) o.material.map.dispose();
     if (o.material && ![tireMat, darkMat, lightMat, tailMat, chromeMat].includes(o.material)) o.material.dispose();
   });
+}
+
+// Uproszczony model (jedna siatka, kolory wierzchołków) dla ruchu ulicznego - mało wywołań rysowania
+export function buildSimpleCarGeometry(car) {
+  const root = buildCar({ ...car, decal: 'none', neon: 'none' });
+  root.updateMatrixWorld(true);
+  const pos = [], nor = [], col = [];
+  const c = new THREE.Color();
+  const nm = new THREE.Matrix3();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const mat = o.material;
+    if (mat.map) return;
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(o.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    c.copy(mat.color);
+    if (mat.transparent) c.setRGB(0.08, 0.1, 0.13);
+    if (mat.emissive && mat.emissiveIntensity > 0.3) c.lerp(mat.emissive, 0.6);
+    pos.push(...g.attributes.position.array);
+    nor.push(...g.attributes.normal.array);
+    for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
+  });
+  disposeCar(root);
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return out;
+}
+
+// Uszkodzenia: wgniecenia w siatce + odpadające/zbite części
+export function applyDamage(root, car) {
+  const dmg = car.damage, dents = car.dents;
+  if (!dmg && !(dents && dents.length)) return;
+  root.updateMatrixWorld(true);
+  const body = root.userData.body;
+  const v = new THREE.Vector3(), inv = new THREE.Matrix4();
+  if (dents && dents.length) {
+    body.traverse(o => {
+      if (!o.isMesh || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position;
+      inv.copy(o.matrixWorld).invert();
+      let changed = false;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        let moved = false;
+        for (const [dx, dy, dz, nx, nz, depth] of dents) {
+          const d = Math.hypot(v.x - dx, (v.y - dy) * 0.8, v.z - dz);
+          const R = 0.75;
+          if (d >= R) continue;
+          const f = depth * Math.pow(1 - d / R, 1.5);
+          const jitter = 0.7 + 0.6 * Math.abs(Math.sin(i * 12.9898 + dx * 78.2));
+          v.x -= nx * f * jitter; v.z -= nz * f * jitter; v.y -= f * 0.25;
+          moved = true;
+        }
+        if (moved) { v.applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z); changed = true; }
+      }
+      if (changed) { pos.needsUpdate = true; o.geometry.computeVertexNormals(); }
+    });
+  }
+  if (dmg) {
+    body.traverse(o => {
+      const part = o.userData.part;
+      if (!part) return;
+      if (part === 'hl' && dmg.front >= 45) o.visible = false;
+      if (part === 'tl' && dmg.rear >= 45) o.visible = false;
+      if (part === 'bumpF' && dmg.front >= 65) { o.rotation.z = 0.35; o.position.y -= 0.12; }
+      if (part === 'bumpR' && dmg.rear >= 65) { o.rotation.z = -0.3; o.position.y -= 0.1; }
+      if (part === 'spoiler' && dmg.rear >= 85) o.visible = false;
+    });
+  }
 }

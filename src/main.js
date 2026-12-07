@@ -6,6 +6,10 @@ import { Race, RACES, buildRoute } from './race.js';
 import { loadSave, writeSave } from './save.js';
 import { Audio } from './audio.js';
 import { initUI } from './ui.js';
+import { Props } from './props.js';
+import { Traffic } from './traffic.js';
+import { damageEffects } from './cars.js';
+import { Effects } from './effects.js';
 
 const $ = id => document.getElementById(id);
 
@@ -145,6 +149,11 @@ class Game {
     $('loadBar').style.width = '75%';
     await new Promise(r => setTimeout(r, 30));
     this.world = new World(data, this.scene);
+    $('loadText').textContent = 'Sadzenie drzew i stawianie latarni…';
+    await new Promise(r => setTimeout(r, 30));
+    this.props = new Props(this.world, this.scene);
+    this.traffic = new Traffic(this.world, this.scene, 40);
+    this.fx = new Effects(this.scene);
     $('loadText').textContent = 'Wyznaczanie tras wyścigów…';
     $('loadBar').style.width = '90%';
     await new Promise(r => setTimeout(r, 30));
@@ -183,6 +192,42 @@ class Game {
     this.playerMesh.traverse(o => { if (o.isMesh) o.castShadow = true; });
     this.scene.add(this.playerMesh);
     this.phys = new CarPhysics(this.car);
+    this.phys.dmg = damageEffects(this.car);
+    this.phys.onImpact = (px, pz, nx, nz, speed) => this.carHit(px, pz, nx, nz, speed);
+    this.props.reset();
+    this.traffic.setEnabled(true);
+    this.fx.clear();
+    this._dmgWarn = {};
+  }
+
+  // uderzenie w auto gracza: px,pz punkt styku względem środka (świat), n normalna od przeszkody do auta
+  carHit(px, pz, nx, nz, speed, mult = 1) {
+    if (speed < 3.5) return;
+    const p = this.phys, car = this.car;
+    const fx = Math.sin(p.h), fz = Math.cos(p.h), lx = Math.cos(p.h), lz = -Math.sin(p.h);
+    const along = px * fx + pz * fz, side = px * lx + pz * lz;
+    const amount = Math.min(55, (speed - 3.5) * 2.6 * mult);
+    const d = car.damage || (car.damage = { front: 0, rear: 0, left: 0, right: 0 });
+    const zone = along > p.len * 0.22 ? 'front' : along < -p.len * 0.22 ? 'rear' : side > 0 ? 'left' : 'right';
+    d[zone] = Math.min(100, d[zone] + amount);
+    // wgniecenie w lokalnych współrzędnych modelu (x = lewo, z = przód)
+    const onx = -(nx * lx + nz * lz), onz = -(nx * fx + nz * fz);
+    const dx = Math.max(-p.wid / 2, Math.min(p.wid / 2, side)), dz = Math.max(-p.len / 2, Math.min(p.len / 2, along));
+    const depth = Math.min(0.22, amount * 0.008);
+    car.dents = car.dents || [];
+    const near = car.dents.find(q => Math.hypot(q[0] - dx, q[2] - dz) < 0.35);
+    if (near) near[5] = Math.min(0.3, near[5] + depth * 0.6);
+    else { car.dents.push([dx, 0.6, dz, onx, onz, depth]); if (car.dents.length > 28) car.dents.shift(); }
+    p.dmg = damageEffects(car);
+    this._rebuild = true;
+    this.shake = Math.min(0.8, speed * 0.05);
+    this.fx.sparks(p.x + px, p.z + pz, Math.min(30, speed * 2));
+    // komunikaty
+    const w = this._dmgWarn;
+    if (p.dmg.wrecked && !w.wreck) { w.wreck = 1; this.toast('💥 Auto rozbite! Jedzie ledwo – napraw je w garażu', 4000); }
+    else if (d.front >= 40 && !w.eng) { w.eng = 1; this.toast('🔧 Silnik uszkodzony – spadek mocy', 3000); }
+    else if ((d.left >= 40 || d.right >= 40) && !w.susp) { w.susp = 1; this.toast('🔧 Zawieszenie krzywe – auto ściąga', 3000); }
+    this._saveT = 1;
   }
 
   startDrive() {
@@ -404,17 +449,43 @@ class Game {
       if (this._safeT > 0.5) { this._safeT = 0; this.lastSafe = { x: p.x, z: p.z, h: p.h }; }
     }
 
+    // obiekty i ruch uliczny
+    this.props.collide(p, (prop, broke, sp, off, nx, nz) => {
+      this.audio.crash(sp * (prop.type === 'tree' ? 1.5 : 0.8));
+      const fx = Math.sin(p.h), fz = Math.cos(p.h);
+      this.carHit(fx * off - nx * p.wid / 2, fz * off - nz * p.wid / 2, nx, nz, sp, prop.type === 'lamp' ? 0.6 : 1);
+      if (broke) this.fx.debris(prop.x, prop.z, prop.type);
+    });
+    this.props.update(dt);
+    this.traffic.update(dt, p, (hit, po, nx, nz) => {
+      this.audio.crash(hit * 1.5);
+      const fx = Math.sin(p.h), fz = Math.cos(p.h);
+      this.carHit(fx * po - nx * p.wid / 2, fz * po - nz * p.wid / 2, nx, nz, hit);
+    });
+    if (this._rebuild && (this._rebuildT = (this._rebuildT || 0) - dt) <= 0) {
+      this._rebuild = false; this._rebuildT = 0.25;
+      this.scene.remove(this.playerMesh); disposeCar(this.playerMesh);
+      this.playerMesh = buildCar(this.car);
+      this.playerMesh.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      this.scene.add(this.playerMesh);
+    }
+    if (this._saveT > 0 && (this._saveT -= dt) <= 0) this.persist();
+    this.fx.update(dt, p, inp);
+
     // model gracza
     const m = this.playerMesh;
-    m.position.set(p.x, 0, p.z);
+    m.position.set(p.x, p.y, p.z);
     m.rotation.y = p.h;
     const ud = m.userData;
     for (const w of ud.wheels) w.rotation.x = p.wheelSpin;
     for (const pv of ud.pivots) pv.rotation.y = -p.steer;
-    // przechył nadwozia
-    const latAcc = p.yaw * p.speed;
-    ud.body.rotation.z += ((-latAcc * 0.004) - ud.body.rotation.z) * Math.min(1, dt * 6);
-    ud.body.rotation.x += ((inp.brake && p.speed > 1 ? 0.025 : inp.throttle ? -0.015 : 0) - ud.body.rotation.x) * Math.min(1, dt * 5);
+    // przechył nadwozia z modelu zawieszenia
+    ud.body.rotation.x = Math.max(-0.08, Math.min(0.08, p.pitch));
+    ud.body.rotation.z = Math.max(-0.09, Math.min(0.09, -p.roll));
+    // stan auta w HUD
+    const tot = p.dmg ? p.dmg.total : 0;
+    const dEl = $('dmg');
+    if (dEl._v !== Math.round(tot)) { dEl._v = Math.round(tot); dEl.innerHTML = `Stan auta <b style="color:${tot > 60 ? '#ff5a5a' : tot > 25 ? '#ffcc00' : '#7dff8a'}">${100 - Math.round(tot)}%</b>`; }
 
     if (this.race) this.race.update(dt, p);
     else this.updateTraps(dt);
