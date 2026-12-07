@@ -1,0 +1,446 @@
+import * as THREE from 'three';
+
+// Granice świata (metry, x = wschód, z = południe), środek ~ al. Niepodległości / pl. Żołnierza
+export const BOUNDS = { minX: -1480, maxX: 1420, minZ: -1830, maxZ: 1380 };
+const RASTER = 2; // metry na piksel w masce nawierzchni
+
+const ROAD_W = {
+  motorway: 16, trunk: 15, primary: 14, secondary: 12, tertiary: 10, trunk_link: 8, primary_link: 8,
+  secondary_link: 8, tertiary_link: 7, motorway_link: 8, residential: 8, unclassified: 7,
+  living_street: 6, service: 5, pedestrian: 6,
+};
+const ROAD_COL = { pedestrian: 0x9b8f80, living_street: 0x6a6a6e, default: 0x4a4b50, major: 0x3f4045 };
+const MAJOR = /^(motorway|trunk|primary|secondary)/;
+
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+
+function inBounds(x, z, m = 0) {
+  return x > BOUNDS.minX - m && x < BOUNDS.maxX + m && z > BOUNDS.minZ - m && z < BOUNDS.maxZ + m;
+}
+
+function polyArea(p) {
+  let a = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) a += (p[j] - p[i]) * (p[j + 1] + p[i + 1]);
+  return a / 2;
+}
+
+function windowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#3d4a5c'; g.fillRect(18, 14, 28, 36);
+  g.fillStyle = '#6f8099'; g.fillRect(20, 16, 11, 15); g.fillRect(33, 16, 11, 15);
+  g.fillStyle = '#d9d2c4'; g.fillRect(14, 50, 36, 4);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  t.magFilter = THREE.LinearFilter;
+  return t;
+}
+
+const FACADES = ['#e8d9b8', '#d9b99b', '#c9a27e', '#efe6d2', '#bfc6c9', '#e3c7a1', '#c98f76', '#d8d0bd', '#a9b4a0', '#e6dccb', '#b7a48c', '#cfae8a'];
+
+export class World {
+  constructor(data, scene) {
+    this.data = data;
+    this.scene = scene;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.buildMask();
+    this.buildGround();
+    this.buildRoads();
+    this.buildBuildings();
+    this.buildTrees();
+    this.buildGraph();
+  }
+
+  // ---------- maska nawierzchni (droga / woda / zieleń) ----------
+  buildMask() {
+    const w = Math.ceil((BOUNDS.maxX - BOUNDS.minX) / RASTER), h = Math.ceil((BOUNDS.maxZ - BOUNDS.minZ) / RASTER);
+    this.mw = w; this.mh = h;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d');
+    const tx = x => (x - BOUNDS.minX) / RASTER, tz = z => (z - BOUNDS.minZ) / RASTER;
+    const path = p => { g.beginPath(); for (let i = 0; i < p.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, tx(p[i]), tz(p[i + 1])); };
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#00ff00';
+    for (const p of this.data.green) { path(p); g.fill(); }
+    g.fillStyle = '#0000ff';
+    for (const p of this.data.water) { path(p); g.fill('evenodd'); }
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const [t, , , p] of this.data.roads) {
+      g.strokeStyle = '#ff0000';
+      g.lineWidth = (ROAD_W[t] || 6) / RASTER + 1;
+      path(p); g.stroke();
+    }
+    const img = g.getImageData(0, 0, w, h).data;
+    this.mask = new Uint8Array(w * h); // 1 droga, 2 woda, 3 zieleń
+    for (let i = 0; i < w * h; i++) {
+      const r = img[i * 4], gg = img[i * 4 + 1], b = img[i * 4 + 2];
+      this.mask[i] = r > 128 ? 1 : b > 128 ? 2 : gg > 128 ? 3 : 0;
+    }
+    // ładna minimapa
+    const mm = document.createElement('canvas');
+    mm.width = w; mm.height = h;
+    const m = mm.getContext('2d');
+    m.fillStyle = '#d7d2c6'; m.fillRect(0, 0, w, h);
+    const p2 = p => { m.beginPath(); for (let i = 0; i < p.length; i += 2) (i ? m.lineTo : m.moveTo).call(m, tx(p[i]), tz(p[i + 1])); };
+    m.fillStyle = '#a8cc8c'; for (const p of this.data.green) { p2(p); m.fill(); }
+    m.fillStyle = '#7fb2e5'; for (const p of this.data.water) { p2(p); m.fill('evenodd'); }
+    m.fillStyle = '#b3a99b'; for (const [, p] of this.data.buildings) { p2(p); m.fill(); }
+    m.lineCap = 'round'; m.lineJoin = 'round';
+    for (const [t, , , p] of this.data.roads) {
+      m.strokeStyle = MAJOR.test(t) ? '#ffd27a' : '#ffffff';
+      m.lineWidth = (ROAD_W[t] || 6) / RASTER;
+      p2(p); m.stroke();
+    }
+    this.minimap = mm;
+  }
+
+  surface(x, z) {
+    const i = Math.floor((x - BOUNDS.minX) / RASTER), j = Math.floor((z - BOUNDS.minZ) / RASTER);
+    if (i < 0 || j < 0 || i >= this.mw || j >= this.mh) return 0;
+    return this.mask[j * this.mw + i];
+  }
+
+  // ---------- grunt i woda ----------
+  buildGround() {
+    // tekstura gruntu z maski: zieleń, woda, chodniki
+    const w = this.mw, h = this.mh;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d');
+    const im = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const s = this.mask[i];
+      const n = (hash(i) - 0.5) * 14;
+      let c;
+      if (s === 3) c = [104 + n, 150 + n, 82 + n];
+      else if (s === 2) c = [52, 98, 140];
+      else c = [176 + n, 170 + n, 160 + n];
+      im.data[i * 4] = c[0]; im.data[i * 4 + 1] = c[1]; im.data[i * 4 + 2] = c[2]; im.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const W = BOUNDS.maxX - BOUNDS.minX, H = BOUNDS.maxZ - BOUNDS.minZ;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(BOUNDS.minX + W / 2, 0, BOUNDS.minZ + H / 2);
+    ground.receiveShadow = true;
+    this.group.add(ground);
+    // zewnętrzny teren
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x7f9a6a, roughness: 1 }));
+    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.3;
+    this.group.add(outer);
+    // woda - lekko błyszcząca powierzchnia
+    const shapes = [];
+    for (const p of this.data.water) {
+      if (p.length < 8) continue;
+      const pts = [];
+      for (let i = 0; i < p.length - 2; i += 2) pts.push(new THREE.Vector2(p[i], -p[i + 1]));
+      shapes.push(new THREE.Shape(pts));
+    }
+    const wg = new THREE.ShapeGeometry(shapes);
+    wg.rotateX(-Math.PI / 2);
+    const water = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x2f6c9e, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.92 }));
+    water.position.y = 0.03;
+    this.group.add(water);
+    // nabrzeża / mury graniczne mapy (niewidzialne, kolizja przez bounds)
+  }
+
+  // ---------- drogi ----------
+  buildRoads() {
+    const pos = [], col = [], idx = [];
+    const c = new THREE.Color();
+    const markPos = [], markIdx = [];
+    const addVert = (x, y, z, color) => { pos.push(x, y, z); col.push(color.r, color.g, color.b); return pos.length / 3 - 1; };
+    for (const [t, , , p] of this.data.roads) {
+      const w = (ROAD_W[t] || 6) / 2;
+      c.setHex(t === 'pedestrian' ? ROAD_COL.pedestrian : t === 'living_street' ? ROAD_COL.living_street : MAJOR.test(t) ? ROAD_COL.major : ROAD_COL.default);
+      const y = MAJOR.test(t) ? 0.07 : t === 'pedestrian' || t === 'service' ? 0.05 : 0.06;
+      const n = p.length / 2;
+      for (let i = 0; i < n - 1; i++) {
+        const x0 = p[i * 2], z0 = p[i * 2 + 1], x1 = p[i * 2 + 2], z1 = p[i * 2 + 3];
+        if (!inBounds(x0, z0, 50) && !inBounds(x1, z1, 50)) continue;
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
+        const nx = -dz / l * w, nz = dx / l * w;
+        const a = addVert(x0 + nx, y, z0 + nz, c), b = addVert(x0 - nx, y, z0 - nz, c);
+        const d = addVert(x1 + nx, y, z1 + nz, c), e = addVert(x1 - nx, y, z1 - nz, c);
+        idx.push(a, b, d, b, e, d);
+        // linia środkowa (przerywana) na większych drogach
+        if (w >= 5 && t !== 'pedestrian') {
+          const dash = 3, gap = 5, mw = 0.12;
+          const mx = -dz / l * mw, mz = dx / l * mw;
+          for (let s = 2; s + dash < l; s += dash + gap) {
+            const ax = x0 + dx / l * s, az = z0 + dz / l * s, bx = x0 + dx / l * (s + dash), bz = z0 + dz / l * (s + dash);
+            const k = markPos.length / 3;
+            markPos.push(ax + mx, y + 0.01, az + mz, ax - mx, y + 0.01, az - mz, bx + mx, y + 0.01, bz + mz, bx - mx, y + 0.01, bz - mz);
+            markIdx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+          }
+        }
+      }
+      // okrągłe łączenia na wierzchołkach (skrzyżowania)
+      for (let i = 0; i < n; i++) {
+        const x = p[i * 2], z = p[i * 2 + 1];
+        if (!inBounds(x, z, 50)) continue;
+        const ci = addVert(x, y - 0.002, z, c);
+        const seg = 10;
+        for (let k = 0; k < seg; k++) {
+          const a0 = (k / seg) * Math.PI * 2;
+          addVert(x + Math.cos(a0) * w, y - 0.002, z + Math.sin(a0) * w, c);
+        }
+        for (let k = 0; k < seg; k++) idx.push(ci, ci + 1 + ((k + 1) % seg), ci + 1 + k);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.Float32BufferAttribute(markPos, 3));
+    mg.setIndex(markIdx);
+    mg.computeVertexNormals();
+    const marks = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ color: 0xe8e8e0, roughness: 0.6, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    this.group.add(marks);
+    // tory tramwajowe
+    const rp = [];
+    for (const p of this.data.rails || []) for (let i = 0; i < p.length - 2; i += 2) {
+      if (!inBounds(p[i], p[i + 1])) continue;
+      rp.push(p[i], 0.09, p[i + 1], p[i + 2], 0.09, p[i + 3]);
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
+    this.group.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0x8a8a8a })));
+  }
+
+  // ---------- budynki ----------
+  buildBuildings() {
+    const wallPos = [], wallUv = [], wallCol = [], roofPos = [], roofCol = [];
+    const c = new THREE.Color();
+    // siatka krawędzi do kolizji
+    this.cell = 16;
+    this.grid = new Map();
+    const addEdge = (x0, z0, x1, z1) => {
+      const e = [x0, z0, x1, z1];
+      const minI = Math.floor(Math.min(x0, x1) / this.cell), maxI = Math.floor(Math.max(x0, x1) / this.cell);
+      const minJ = Math.floor(Math.min(z0, z1) / this.cell), maxJ = Math.floor(Math.max(z0, z1) / this.cell);
+      for (let i = minI; i <= maxI; i++) for (let j = minJ; j <= maxJ; j++) {
+        const k = i * 100000 + j;
+        let a = this.grid.get(k); if (!a) this.grid.set(k, a = []);
+        a.push(e);
+      }
+    };
+    let bi = 0;
+    for (const [hTag, p0, colTag] of this.data.buildings) {
+      bi++;
+      if (p0.length < 8) continue;
+      let p = p0;
+      // usuń zdublowany ostatni punkt
+      if (p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p = p.slice(0, -2);
+      const n = p.length / 2;
+      let cx = 0, cz = 0;
+      for (let i = 0; i < n; i++) { cx += p[i * 2]; cz += p[i * 2 + 1]; }
+      cx /= n; cz /= n;
+      if (!inBounds(cx, cz)) continue;
+      // pomijaj budynki stojące na jezdni (np. wiaty) - zbyt mało miejsca
+      const area = Math.abs(polyArea(p));
+      if (area < 12) continue;
+      const rnd = hash(bi);
+      let h = hTag || (area < 50 ? 3 + rnd * 1.5 : area < 150 ? 7 + rnd * 5 : 13 + rnd * 9);
+      h = Math.min(h, 90);
+      c.set(colTag || FACADES[Math.floor(rnd * FACADES.length)]);
+      const roofC = new THREE.Color().copy(c).multiplyScalar(0.55).lerp(new THREE.Color(0x6b4a3a), 0.4);
+      // orientacja: CCW w płaszczyźnie (x,z)
+      const ccw = polyArea(p) > 0;
+      let acc = 0;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        let x0 = p[i * 2], z0 = p[i * 2 + 1], x1 = p[j * 2], z1 = p[j * 2 + 1];
+        if (!ccw) { [x0, x1] = [x1, x0]; [z0, z1] = [z1, z0]; }
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        const u0 = acc / 3.2, u1 = (acc + len) / 3.2; acc += len;
+        const v1 = h / 3.2;
+        wallPos.push(x0, 0, z0, x1, 0, z1, x1, h, z1, x0, 0, z0, x1, h, z1, x0, h, z0);
+        wallUv.push(u0, 0, u1, 0, u1, v1, u0, 0, u1, v1, u0, v1);
+        const shade = 0.85 + 0.15 * Math.abs(Math.sin(Math.atan2(z1 - z0, x1 - x0)));
+        for (let k = 0; k < 6; k++) wallCol.push(c.r * shade, c.g * shade, c.b * shade);
+        addEdge(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]);
+      }
+      // dach
+      const contour = [];
+      for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(p[i * 2], p[i * 2 + 1]));
+      const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+      for (const t of tris) {
+        // kolejność tak, by normalna była w górę
+        const [a, b, d] = THREE.ShapeUtils.isClockWise(contour) ? [t[0], t[1], t[2]] : [t[0], t[2], t[1]];
+        for (const k of [a, b, d]) { roofPos.push(contour[k].x, h, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
+      }
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
+    wg.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
+    wg.setAttribute('color', new THREE.Float32BufferAttribute(wallCol, 3));
+    wg.computeVertexNormals();
+    const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ map: windowTexture(), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+    walls.castShadow = true; walls.receiveShadow = true;
+    this.group.add(walls);
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(roofPos, 3));
+    rg.setAttribute('color', new THREE.Float32BufferAttribute(roofCol, 3));
+    rg.computeVertexNormals();
+    const roofs = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    roofs.castShadow = true;
+    this.group.add(roofs);
+  }
+
+  // ---------- drzewa w parkach ----------
+  buildTrees() {
+    const pts = [];
+    let seed = 1;
+    const rnd = () => hash(seed++);
+    for (let tries = 0; tries < 60000 && pts.length < 4000; tries++) {
+      const x = BOUNDS.minX + rnd() * (BOUNDS.maxX - BOUNDS.minX), z = BOUNDS.minZ + rnd() * (BOUNDS.maxZ - BOUNDS.minZ);
+      if (this.surface(x, z) !== 3) continue;
+      if (this.surface(x + 5, z) === 1 || this.surface(x - 5, z) === 1 || this.surface(x, z + 5) === 1 || this.surface(x, z - 5) === 1) continue;
+      pts.push([x, z, 0.7 + rnd() * 0.7]);
+    }
+    const trunkG = new THREE.CylinderGeometry(0.25, 0.35, 3, 6); trunkG.translate(0, 1.5, 0);
+    const crownG = new THREE.IcosahedronGeometry(2.6, 0); crownG.translate(0, 5, 0);
+    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 }), pts.length);
+    const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 1, flatShading: true }), pts.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
+    const col = new THREE.Color();
+    pts.forEach(([x, z, sc], i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sc * 10);
+      m.compose(v.set(x, 0, z), q, s.set(sc, sc, sc));
+      trunks.setMatrixAt(i, m); crowns.setMatrixAt(i, m);
+      crowns.setColorAt(i, col.setHSL(0.27 + (sc - 1) * 0.08, 0.45, 0.28 + (sc - 1) * 0.1));
+    });
+    crowns.castShadow = true; trunks.castShadow = true;
+    this.group.add(trunks, crowns);
+    this.trees = pts; // kolizje z pniami
+    this.treeGrid = new Map();
+    for (const t of pts) {
+      const k = Math.floor(t[0] / this.cell) * 100000 + Math.floor(t[1] / this.cell);
+      let a = this.treeGrid.get(k); if (!a) this.treeGrid.set(k, a = []);
+      a.push(t);
+    }
+  }
+
+  // ---------- kolizje: okrąg vs krawędzie budynków ----------
+  collideCircle(x, z, r) {
+    let px = 0, pz = 0, hit = false;
+    const i0 = Math.floor((x - r) / this.cell), i1 = Math.floor((x + r) / this.cell);
+    const j0 = Math.floor((z - r) / this.cell), j1 = Math.floor((z + r) / this.cell);
+    const seen = new Set();
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const k = i * 100000 + j;
+      const edges = this.grid.get(k);
+      if (edges) for (const e of edges) {
+        if (seen.has(e)) continue; seen.add(e);
+        const [ax, az, bx, bz] = e;
+        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+        let t = ((x - ax) * dx + (z - az) * dz) / l2; t = Math.max(0, Math.min(1, t));
+        const cx = ax + dx * t, cz = az + dz * t;
+        let ox = x - cx, oz = z - cz; const d = Math.hypot(ox, oz);
+        if (d < r && d > 1e-6) { px += ox / d * (r - d); pz += oz / d * (r - d); hit = true; }
+      }
+      const trees = this.treeGrid.get(k);
+      if (trees) for (const t of trees) {
+        const ox = x - t[0], oz = z - t[1], d = Math.hypot(ox, oz), rr = r + 0.35 * t[2];
+        if (d < rr && d > 1e-6) { px += ox / d * (rr - d); pz += oz / d * (rr - d); hit = true; }
+      }
+    }
+    // granice mapy
+    if (x - r < BOUNDS.minX) { px += BOUNDS.minX - (x - r); hit = true; }
+    if (x + r > BOUNDS.maxX) { px -= x + r - BOUNDS.maxX; hit = true; }
+    if (z - r < BOUNDS.minZ) { pz += BOUNDS.minZ - (z - r); hit = true; }
+    if (z + r > BOUNDS.maxZ) { pz -= z + r - BOUNDS.maxZ; hit = true; }
+    return hit ? [px, pz] : null;
+  }
+
+  // ---------- graf dróg (dla wyścigów i AI) ----------
+  buildGraph() {
+    const nodes = new Map(); // key -> {id,x,z,adj:[[id,len]],names:Set}
+    const list = [];
+    const key = (x, z) => x + ',' + z;
+    const get = (x, z) => {
+      const k = key(x, z);
+      let n = nodes.get(k);
+      if (!n) { n = { id: list.length, x, z, adj: [], names: new Set() }; nodes.set(k, n); list.push(n); }
+      return n;
+    };
+    for (const [t, name, , p] of this.data.roads) {
+      if (t === 'pedestrian' || t === 'service') continue;
+      for (let i = 0; i < p.length - 2; i += 2) {
+        if (!inBounds(p[i], p[i + 1], -30) || !inBounds(p[i + 2], p[i + 3], -30)) continue;
+        const a = get(p[i], p[i + 1]), b = get(p[i + 2], p[i + 3]);
+        const l = Math.hypot(a.x - b.x, a.z - b.z);
+        if (l < 0.01) continue;
+        a.adj.push([b.id, l]); b.adj.push([a.id, l]);
+        if (name) { a.names.add(name); b.names.add(name); }
+      }
+    }
+    // tylko największa spójna składowa
+    const comp = new Int32Array(list.length).fill(-1);
+    let best = -1, bestSize = 0;
+    for (const n of list) {
+      if (comp[n.id] >= 0) continue;
+      const stack = [n.id]; comp[n.id] = n.id; let size = 0;
+      while (stack.length) { const u = stack.pop(); size++; for (const [v] of list[u].adj) if (comp[v] < 0) { comp[v] = n.id; stack.push(v); } }
+      if (size > bestSize) { bestSize = size; best = n.id; }
+    }
+    this.nodes = list;
+    this.mainComp = list.filter(n => comp[n.id] === best);
+    this.comp = comp; this.bestComp = best;
+  }
+
+  nearestNode(x, z, name) {
+    let best = null, bd = Infinity;
+    for (const n of this.mainComp) {
+      if (name && !n.names.has(name)) continue;
+      const d = (n.x - x) ** 2 + (n.z - z) ** 2;
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+
+  // centroid ulicy o danej nazwie
+  streetCenter(name) {
+    let sx = 0, sz = 0, c = 0;
+    for (const n of this.mainComp) if (n.names.has(name)) { sx += n.x; sz += n.z; c++; }
+    return c ? [sx / c, sz / c] : null;
+  }
+
+  shortestPath(a, b) {
+    const N = this.nodes.length;
+    const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1);
+    const heap = [[0, a.id]];
+    dist[a.id] = 0;
+    const push = (it) => { heap.push(it); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    while (heap.length) {
+      const [d, u] = pop();
+      if (u === b.id) break;
+      if (d > dist[u]) continue;
+      for (const [v, l] of this.nodes[u].adj) {
+        // lekka kara za bardzo krótkie zakręty: preferuj główne drogi
+        const nd = d + l;
+        if (nd < dist[v]) { dist[v] = nd; prev[v] = u; push([nd, v]); }
+      }
+    }
+    if (prev[b.id] < 0 && a.id !== b.id) return null;
+    const path = [];
+    for (let u = b.id; u >= 0; u = prev[u]) { path.push(this.nodes[u]); if (u === a.id) break; }
+    return path.reverse();
+  }
+}

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Szczecin Garage – tuning i wyścigi po Szczecinie</title>
+  <meta name="description" content="Gra 3D w przeglądarce: tuninguj auta i ścigaj się ulicami centrum Szczecina (mapa z OpenStreetMap).">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="loading" class="screen show">
+    <h1>SZCZECIN <span>GARAGE</span></h1>
+    <p id="loadText">Ładowanie mapy Szczecina…</p>
+    <div class="bar"><div id="loadBar"></div></div>
+  </div>
+
+  <div id="topbar" class="hidden">
+    <div class="logo">SZCZECIN <span>GARAGE</span></div>
+    <div id="money">0 zł</div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="menuBox">
+      <h1>SZCZECIN <span>GARAGE</span></h1>
+      <p class="sub">Tuning i nielegalne wyścigi w centrum Szczecina</p>
+      <button data-go="races" class="big">🏁 Wyścigi</button>
+      <button data-go="drive" class="big">🚗 Jazda swobodna</button>
+      <button data-go="garage" class="big">🔧 Garaż</button>
+      <button data-go="dealer" class="big">💰 Salon samochodowy</button>
+      <button data-go="help">❔ Sterowanie</button>
+      <p class="current" id="menuCar"></p>
+    </div>
+  </div>
+
+  <div id="garage" class="screen side">
+    <div class="panel">
+      <div class="panelHead"><button class="back" data-go="menu">← Menu</button><h2>Garaż</h2></div>
+      <div class="tabs" id="gTabs"></div>
+      <div class="tabBody" id="gBody"></div>
+      <div class="statsBox" id="gStats"></div>
+    </div>
+  </div>
+
+  <div id="dealer" class="screen side">
+    <div class="panel">
+      <div class="panelHead"><button class="back" data-go="menu">← Menu</button><h2>Salon</h2></div>
+      <div id="dList" class="list"></div>
+      <div class="statsBox" id="dStats"></div>
+    </div>
+  </div>
+
+  <div id="races" class="screen side">
+    <div class="panel wide">
+      <div class="panelHead"><button class="back" data-go="menu">← Menu</button><h2>Wyścigi</h2></div>
+      <div id="rList" class="list"></div>
+    </div>
+  </div>
+
+  <div id="help" class="screen">
+    <div class="menuBox">
+      <h2>Sterowanie</h2>
+      <table class="keys">
+        <tr><td>W / ↑</td><td>Gaz</td></tr>
+        <tr><td>S / ↓</td><td>Hamulec / wsteczny</td></tr>
+        <tr><td>A D / ← →</td><td>Skręt</td></tr>
+        <tr><td>Spacja</td><td>Ręczny (drift)</td></tr>
+        <tr><td>C</td><td>Zmiana kamery</td></tr>
+        <tr><td>R</td><td>Powrót na drogę</td></tr>
+        <tr><td>M</td><td>Wycisz dźwięk</td></tr>
+        <tr><td>Esc / P</td><td>Pauza</td></tr>
+      </table>
+      <p class="small">Wygrywaj wyścigi, zarabiaj złotówki i wydawaj je w garażu na tuning oraz w salonie na nowe auta. Postęp zapisuje się automatycznie w przeglądarce.</p>
+      <p class="small">Mapa: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Grafika 3D: three.js.</p>
+      <button data-go="menu">← Wróć</button>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="raceInfo"></div>
+    <div id="countdown"></div>
+    <div id="toast"></div>
+    <canvas id="minimap" width="220" height="220"></canvas>
+    <div id="speedo"><div id="speed">0</div><div class="unit">km/h</div><div id="gear">1</div></div>
+    <div id="arrow">➤</div>
+    <div id="hint">Esc – pauza · C – kamera · R – na drogę</div>
+    <div id="osmCredit">© OpenStreetMap contributors</div>
+  </div>
+
+  <div id="pause" class="screen">
+    <div class="menuBox">
+      <h2>Pauza</h2>
+      <button id="pResume" class="big">▶ Graj dalej</button>
+      <button id="pRestart">↻ Restart wyścigu</button>
+      <button id="pMute">🔊 Dźwięk</button>
+      <button id="pQuit">⌂ Wyjdź do menu</button>
+    </div>
+  </div>
+
+  <div id="results" class="screen">
+    <div class="menuBox">
+      <h2 id="resTitle">Meta!</h2>
+      <div id="resBody"></div>
+      <button id="resAgain" class="big">↻ Jeszcze raz</button>
+      <button id="resMenu">⌂ Menu</button>
+    </div>
+  </div>
+
+  <div id="err" class="hidden"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
