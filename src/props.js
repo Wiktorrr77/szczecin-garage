@@ -28,9 +28,12 @@ export class Props {
     }
     return true;
   }
-  add(type, x, z, scale, rot) {
+  add(type, x, z, scale, rot, onBridge = false) {
     if (x < BOUNDS.minX + 5 || x > BOUNDS.maxX - 5 || z < BOUNDS.minZ + 5 || z > BOUNDS.maxZ - 5) return;
-    const p = { type, x, z, scale, rot, state: 0, t: 0, dx: 0, dz: 0, idx: 0 };
+    const W = this.world;
+    if (!onBridge && W.isWater && W.isWater(x, z)) return;
+    const y = onBridge ? W.groundY(x, z, 99) - 0.06 : W.terrain ? W.terrain.at(x, z) : 0;
+    const p = { type, x, y, z, scale, rot, state: 0, t: 0, dx: 0, dz: 0, idx: 0 };
     const k = Math.floor(x / this.cell) * 100000 + Math.floor(z / this.cell);
     let a = this.grid.get(k); if (!a) this.grid.set(k, a = []);
     a.push(p);
@@ -60,7 +63,7 @@ export class Props {
             const off = w + 0.7;
             const x = bx - uz * side * off, z = bz + ux * side * off;
             const surf = W.surface(x, z);
-            if (surf !== 1 && surf !== 4 && surf !== 2 && this.free(x, z, 8)) this.add('lamp', x, z, 1, Math.atan2(uz * side, -ux * side));
+            if (surf !== 1 && surf !== 4 && (surf !== 2 || bridge) && this.free(x, z, 8)) this.add('lamp', x, z, 1, Math.atan2(uz * side, -ux * side), !!bridge);
             side = -side;
           }
           // drzewa po obu stronach w szpalerze
@@ -128,7 +131,7 @@ export class Props {
       q.premultiply(fall);
     }
     const s = p.type === 'tree' ? p.scale : 1;
-    return out.compose(new THREE.Vector3(p.x, p.state === 2 ? -0.05 : 0, p.z), q, new THREE.Vector3(s, s, s));
+    return out.compose(new THREE.Vector3(p.x, p.y + (p.state === 2 ? -0.05 : 0), p.z), q, new THREE.Vector3(s, s, s));
   }
   writeMatrix(p) {
     const m = this.matrixFor(p, new THREE.Matrix4());
@@ -154,7 +157,7 @@ export class Props {
       const a = this.grid.get(i * 100000 + j);
       if (!a) continue;
       for (const p of a) {
-        if (p.state !== 0) continue;
+        if (p.state !== 0 || Math.abs(p.y - phys.y) > 2.5) continue;
         for (const off of [phys.len * 0.3, -phys.len * 0.3, 0]) {
           const cx = phys.x + fx * off, cz = phys.z + fz * off;
           const pr = p.type === 'tree' ? 0.3 * p.scale + 0.1 : 0.18;

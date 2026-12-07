@@ -79,6 +79,8 @@ export class Traffic {
     const lane = Math.min(3.4, Math.max(1.4, c.w / 4));
     const tx = c.a.x + dx * c.t - dz * lane, tz = c.a.z + dz * c.t + dx * lane;
     const th = Math.atan2(dx, dz);
+    c.y = (c.a.y || 0) + ((c.b.y || 0) - (c.a.y || 0)) * Math.min(1, c.t / c.len);
+    c.pitch = Math.atan2((c.b.y || 0) - (c.a.y || 0), c.len);
     if (snap) { c.x = tx; c.z = tz; c.h = th; }
     else {
       c.x += (tx - c.x) * 0.25; c.z += (tz - c.z) * 0.25;
@@ -124,10 +126,11 @@ export class Traffic {
         const push = this.world.collideCircle(c.x, c.z, c.wid * 0.55);
         if (push) { c.x += push[0]; c.z += push[1]; c.vx *= 0.5; c.vz *= 0.5; }
       }
-      c.mesh.position.set(c.x, 0, c.z);
-      c.mesh.rotation.y = c.h;
+      if (c.state === 'crashed' || c.y === undefined) c.y = this.world.groundY(c.x, c.z, c.y);
+      c.mesh.position.set(c.x, c.y, c.z);
+      c.mesh.rotation.set(-(c.pitch || 0), c.h, 0, 'YXZ');
       // zderzenie z graczem: okręgi wzdłuż osi obu aut
-      if (dist < 8) this.collidePlayer(c, phys, onCrash);
+      if (dist < 8 && Math.abs((c.y || 0) - phys.y) < 2.5) this.collidePlayer(c, phys, onCrash);
     }
     // ruch rozbitych aut względem siebie pomijamy (rzadkie)
   }

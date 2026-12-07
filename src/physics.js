@@ -17,6 +17,7 @@ export class CarPhysics {
     this.wheelSpin = 0; this.slip = 0; this.offroad = false;
     this.impact = 0; this.ax = 0; this.ay = 0;
     this.pitch = 0; this.pitchV = 0; this.roll = 0; this.rollV = 0;
+    this.slopePitch = 0; this.slopeRoll = 0;
     this.onImpact = null; // callback(offset, side, normalX, normalZ, speed)
   }
   setCar(car) {
@@ -33,7 +34,8 @@ export class CarPhysics {
   }
   get speed() { return this.u; }
 
-  place(x, z, h) {
+  place(x, z, h, y) {
+    if (y !== undefined) this.y = y; else this.snapY = true;
     this.x = x; this.z = z; this.h = h; this.u = this.v = this.r = 0; this.vx = this.vz = 0;
     this.steer = 0; this.ax = this.ay = 0;
   }
@@ -167,8 +169,27 @@ export class CarPhysics {
     this.roll += this.rollV * dt;
 
     // wysokość (krawężnik/chodnik)
-    const ty = surf === 5 ? 0.13 : 0;
-    this.y += (ty - this.y) * Math.min(1, dt * 18);
+    // wysokość: teren / pomost mostu (+ krawężnik/chodnik) i nachylenie
+    if (world && world.groundY) {
+      if (this.snapY) { this.y = world.groundY(this.x, this.z); this.snapY = false; }
+      const fx = Math.sin(this.h), fz = Math.cos(this.h), lx = Math.cos(this.h), lz = -Math.sin(this.h);
+      const hl = this.len * 0.4, hw = this.wid * 0.4;
+      const g0 = world.groundY(this.x, this.z, this.y);
+      const gf = world.groundY(this.x + fx * hl, this.z + fz * hl, this.y), gb = world.groundY(this.x - fx * hl, this.z - fz * hl, this.y);
+      const gl = world.groundY(this.x + lx * hw, this.z + lz * hw, this.y), gr = world.groundY(this.x - lx * hw, this.z - lz * hw, this.y);
+      const slope = clamp((gf - gb) / (2 * hl), -0.35, 0.35);
+      this.slopePitch += (Math.atan(slope) - this.slopePitch) * Math.min(1, dt * 10);
+      this.slopeRoll += (Math.atan(clamp((gl - gr) / (2 * hw), -0.3, 0.3)) - this.slopeRoll) * Math.min(1, dt * 10);
+      // grawitacja na pochyłości
+      if (!(Math.abs(this.u) < 0.4 && !input.throttle)) this.u -= G * Math.sin(Math.atan(slope)) * dt; // postój: hamulec trzyma auto
+      this.syncWorldVel();
+      const ty = Math.max(g0, (gf + gb) / 2) + (surf === 5 && g0 - world.terrain.at(this.x, this.z) < 0.5 ? 0.13 : 0);
+      const k = ty > this.y ? 25 : 12;
+      this.y += (ty - this.y) * Math.min(1, dt * k);
+    } else {
+      const ty = surf === 5 ? 0.13 : 0;
+      this.y += (ty - this.y) * Math.min(1, dt * 18);
+    }
 
     // --- kolizje ze ścianami (trzy okręgi) ---
     this.impact = 0;

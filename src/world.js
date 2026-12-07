@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { Terrain, computeBridges, buildBridgeMeshes, WATER_Y } from './terrain.js';
+import { buildRailways } from './railway.js';
 
 // Granice świata (metry, x = wschód, z = południe), środek ~ al. Niepodległości / pl. Żołnierza
-export const BOUNDS = { minX: -1480, maxX: 1420, minZ: -1830, maxZ: 1380 };
+export const BOUNDS = { minX: -1480, maxX: 1420, minZ: -1830, maxZ: 1870 };
 const RASTER = 2; // metry na piksel w masce nawierzchni
 
 const ROAD_W = {
@@ -44,18 +46,113 @@ function windowTexture() {
 
 const FACADES = ['#e8d9b8', '#d9b99b', '#c9a27e', '#efe6d2', '#bfc6c9', '#e3c7a1', '#c98f76', '#d8d0bd', '#a9b4a0', '#e6dccb', '#b7a48c', '#cfae8a'];
 
+
+// ---------- płynąca woda: mapa normalnych z falami + dwa przesuwane próbkowania ----------
+function waterNormals() {
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const g = cv.getContext('2d'), img = g.createImageData(N, N);
+  const waves = [];
+  for (let i = 0; i < 14; i++) waves.push([1 + Math.floor(hash(i * 3) * 6), Math.floor(hash(i * 3 + 1) * 7) - 3, hash(i * 3 + 2) * 6.28, 1 / (1 + i * 0.35)]);
+  const H = (x, y) => { let h = 0; for (const [kx, ky, ph, a] of waves) h += a * Math.sin((kx * x + ky * y) * 2 * Math.PI / N + ph); return h; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (H(x + 1, y) - H(x - 1, y)) * 3, dy = (H(x, y + 1) - H(x, y - 1)) * 3;
+    const l = Math.hypot(dx, dy, 1);
+    img.data.set([(-dx / l * 0.5 + 0.5) * 255, (-dy / l * 0.5 + 0.5) * 255, (1 / l * 0.5 + 0.5) * 255, 255], (y * N + x) * 4);
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / 24, 1 / 24);
+  return t;
+}
+function makeWaterMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0x2a5f8a, roughness: 0.08, metalness: 0.35, normalMap: waterNormals(), normalScale: new THREE.Vector2(0.45, 0.45), transparent: true, opacity: 0.93 });
+  m.userData.time = { value: 0 };
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uTime = m.userData.time;
+    sh.fragmentShader = 'uniform float uTime;\n' + sh.fragmentShader.replace(
+      'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
+      // nurt Odry płynie na północ (-z → +v w uv kształtu); dwie warstwy w różnych kierunkach/tempie
+      `vec3 mapN = texture2D( normalMap, vNormalMapUv + vec2( 0.004, -0.022 ) * uTime ).xyz * 2.0 - 1.0;
+       vec3 mapN2 = texture2D( normalMap, vNormalMapUv * 1.83 + vec2( -0.011, -0.027 ) * uTime ).xyz * 2.0 - 1.0;
+       mapN = normalize( mapN + mapN2 );`);
+  };
+  return m;
+}
+
 export class World {
   constructor(data, scene) {
     this.data = data;
     this.scene = scene;
     this.group = new THREE.Group();
     scene.add(this.group);
+    this.bounds = BOUNDS;
     this.buildMask();
+    this.terrain = new Terrain(this);
+    this.prepareBridges();
     this.buildGround();
     this.buildRoads();
     this.buildBuildings();
+    buildBridgeMeshes(this, this.bridgeWays, this.group);
+    this.addBridgeRails();
+    this.railway = buildRailways(this, this.group);
     this.buildGraph();
     this.buildCrossings();
+  }
+
+  update(dt) {
+    if (this.waterMat) this.waterMat.userData.time.value += dt;
+    if (this.railway && this.railway.update) this.railway.update(dt);
+  }
+
+  isWater(x, z) {
+    const i = Math.floor((x - BOUNDS.minX) / RASTER), j = Math.floor((z - BOUNDS.minZ) / RASTER);
+    if (i < 0 || j < 0 || i >= this.mw || j >= this.mh) return false;
+    return this.wmask[j * this.mw + i] === 1;
+  }
+
+  // wysokość nawierzchni: pomost mostu (jeśli jesteśmy na jego poziomie) albo teren
+  groundY(x, z, refY) {
+    const t = this.terrain.at(x, z);
+    const i = Math.floor((x - BOUNDS.minX) / RASTER), j = Math.floor((z - BOUNDS.minZ) / RASTER);
+    if (i >= 0 && j >= 0 && i < this.mw && j < this.mh) {
+      const d = this.deck[j * this.mw + i];
+      if (d > -1e3 && (refY === undefined || refY > d - 2.5 || d - t < 2.5)) return d + 0.06;
+    }
+    return t;
+  }
+
+  prepareBridges() {
+    const ways = [];
+    this.roadDeck = new Map();
+    this.data.roads.forEach(([t, , bridge, p], ri) => {
+      if (!bridge || p.length < 4) return;
+      const w = ROAD_W[t] || 6;
+      ways.push({ p, w, full: w + (SIDEWALK.test(t) ? 2 * SIDEWALK_W : 1), ri, kind: 'road' });
+    });
+    (this.data.railways || []).forEach(([bridge, , p], ri) => {
+      if (!bridge || p.length < 4) return;
+      ways.push({ p, w: 4, full: 5, rail: ri, kind: 'rail' });
+    });
+    this.deck = computeBridges(this, ways);
+    for (const b of ways) if (b.kind === 'road') this.roadDeck.set(b.ri, b.deck);
+    this.railDeck = new Map();
+    for (const b of ways) if (b.kind === 'rail') this.railDeck.set(b.rail, b.deck);
+    this.bridgeWays = ways;
+  }
+
+  // barierki mostów nad wodą jako ściany kolizyjne
+  addBridgeRails() {
+    for (const b of this.bridgeWays) {
+      const hw = b.full / 2 - 0.1;
+      for (let i = 0; i < b.p.length / 2 - 1; i++) {
+        const x0 = b.p[i * 2], z0 = b.p[i * 2 + 1], x1 = b.p[i * 2 + 2], z1 = b.p[i * 2 + 3];
+        const l = Math.hypot(x1 - x0, z1 - z0); if (l < 0.1) continue;
+        if (!this.isWater((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+        const nx = -(z1 - z0) / l, nz = (x1 - x0) / l;
+        for (const s of [1, -1]) this.addEdge(x0 + nx * hw * s, z0 + nz * hw * s, x1 + nx * hw * s, z1 + nz * hw * s);
+      }
+    }
   }
 
   // ---------- maska nawierzchni (droga / woda / zieleń) ----------
@@ -72,6 +169,11 @@ export class World {
     for (const p of this.data.green) { path(p); g.fill(); }
     g.fillStyle = '#0000ff';
     for (const p of this.data.water) { path(p); g.fill('evenodd'); }
+    {
+      const wi = g.getImageData(0, 0, w, h).data;
+      this.wmask = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) this.wmask[i] = wi[i * 4 + 2] > 128 && wi[i * 4] < 128 ? 1 : 0;
+    }
     g.lineCap = 'round'; g.lineJoin = 'round';
     g.strokeStyle = '#00ffff';
     for (const [t, , , p] of this.data.roads) {
@@ -141,9 +243,17 @@ export class World {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const W = W0, H = H0;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(BOUNDS.minX + W / 2, 0, BOUNDS.minZ + H / 2);
+    // siatka terenu z wysokościami (co ~10 m)
+    const sx = Math.ceil(W / 10), sz = Math.ceil(H / 10);
+    const gg = new THREE.PlaneGeometry(W, H, sx, sz);
+    gg.rotateX(-Math.PI / 2);
+    const gp = gg.attributes.position;
+    for (let i = 0; i < gp.count; i++) {
+      const x = gp.getX(i) + BOUNDS.minX + W / 2, z = gp.getZ(i) + BOUNDS.minZ + H / 2;
+      gp.setXYZ(i, x, this.terrain.at(x, z) - 0.02, z);
+    }
+    gg.computeVertexNormals();
+    const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
     ground.receiveShadow = true;
     this.group.add(ground);
     // zewnętrzny teren
@@ -160,8 +270,10 @@ export class World {
     }
     const wg = new THREE.ShapeGeometry(shapes);
     wg.rotateX(-Math.PI / 2);
-    const water = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x2f6c9e, roughness: 0.15, metalness: 0.3, transparent: true, opacity: 0.92 }));
-    water.position.y = 0.03;
+    this.waterMat = makeWaterMaterial();
+    const water = new THREE.Mesh(wg, this.waterMat);
+    water.position.y = WATER_Y;
+    water.receiveShadow = true;
     this.group.add(water);
     // nabrzeża / mury graniczne mapy (niewidzialne, kolizja przez bounds)
   }
@@ -204,11 +316,11 @@ export class World {
     const markPos = [], markIdx = [];
     const swPos = [], swCol = [], swUv = [], swIdx = [];
     const addVert = (x, y, z, color) => { pos.push(x, y, z); col.push(color.r, color.g, color.b); uv.push(x / 8, z / 8); return pos.length / 3 - 1; };
-    const addMark = (ax, az, bx, bz, wdt, y) => {
+    const addMark = (ax, az, bx, bz, wdt, y, y2 = y) => {
       const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
       const mx = -dz / l * wdt / 2, mz = dx / l * wdt / 2;
       const k = markPos.length / 3;
-      markPos.push(ax + mx, y, az + mz, ax - mx, y, az - mz, bx + mx, y, bz + mz, bx - mx, y, bz - mz);
+      markPos.push(ax + mx, y, az + mz, ax - mx, y, az - mz, bx + mx, y2, bz + mz, bx - mx, y2, bz - mz);
       markIdx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
     };
     const swQuad = (pts, color) => { // 4 punkty [x,y,z]
@@ -218,24 +330,38 @@ export class World {
     };
     const curbC = new THREE.Color(0xd2cfc8), walkC = new THREE.Color(0xffffff), curbSide = new THREE.Color(0xbcb8b0);
     const SWY = 0.13;
-    for (const [t, , , p] of this.data.roads) {
+    const T = this.terrain;
+    for (let ri = 0; ri < this.data.roads.length; ri++) {
+      const [t, , , p] = this.data.roads[ri];
       const w = (ROAD_W[t] || 6) / 2;
       c.setHex(t === 'pedestrian' ? ROAD_COL.pedestrian : t === 'living_street' ? ROAD_COL.living_street : MAJOR.test(t) ? ROAD_COL.major : ROAD_COL.default);
       const y = MAJOR.test(t) ? 0.07 : t === 'pedestrian' || t === 'service' ? 0.05 : 0.06;
       const n = p.length / 2;
       const hasSW = SIDEWALK.test(t);
+      const deck = this.roadDeck.get(ri);
+      const hAt = (i, f, x, z) => deck ? deck[i] + (deck[i + 1] - deck[i]) * f : T.at(x, z);
       for (let i = 0; i < n - 1; i++) {
         const x0 = p[i * 2], z0 = p[i * 2 + 1], x1 = p[i * 2 + 2], z1 = p[i * 2 + 3];
         if (!inBounds(x0, z0, 50) && !inBounds(x1, z1, 50)) continue;
         const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
         const ux = dx / l, uz = dz / l;
         const nx = -uz * w, nz = ux * w;
-        const a = addVert(x0 + nx, y, z0 + nz, c), b = addVert(x0 - nx, y, z0 - nz, c);
-        const d = addVert(x1 + nx, y, z1 + nz, c), e = addVert(x1 - nx, y, z1 - nz, c);
-        idx.push(a, b, d, b, e, d);
+        // jezdnia dzielona na kawałki, żeby szła po terenie
+        const np = Math.max(1, Math.ceil(l / 5));
+        let prevA = -1, prevB = -1;
+        for (let k = 0; k <= np; k++) {
+          const f = k / np, cx = x0 + dx * f, cz = z0 + dz * f;
+          const ya = hAt(i, f, cx + nx, cz + nz) + y, yb = hAt(i, f, cx - nx, cz - nz) + y;
+          const a = addVert(cx + nx, ya, cz + nz, c), b = addVert(cx - nx, yb, cz - nz, c);
+          if (k) idx.push(prevA, prevB, a, prevB, b, a);
+          prevA = a; prevB = b;
+        }
         // linia środkowa (przerywana) na większych drogach
         if (w >= 5 && t !== 'pedestrian') {
-          for (let s = 2; s + 3 < l; s += 8) addMark(x0 + ux * s, z0 + uz * s, x0 + ux * (s + 3), z0 + uz * (s + 3), 0.15, y + 0.01);
+          for (let s = 2; s + 3 < l; s += 8) {
+            const ax = x0 + ux * s, az = z0 + uz * s, bx = x0 + ux * (s + 3), bz = z0 + uz * (s + 3);
+            addMark(ax, az, bx, bz, 0.15, hAt(i, s / l, ax, az) + y + 0.01, hAt(i, (s + 3) / l, bx, bz) + y + 0.01);
+          }
         }
         // chodniki z krawężnikiem (kawałkami, z pominięciem miejsc, gdzie wchodzą na inną jezdnię)
         if (!hasSW && !MAJOR.test(t)) continue;
@@ -247,17 +373,14 @@ export class World {
             const mx = x0 + ux * sm, mz = z0 + uz * sm;
             const innerFree = this.surface(mx + sx * (w + 0.7), mz + sz * (w + 0.7)) !== 1;
             const outerFree = this.surface(mx + sx * (w + SIDEWALK_W - 0.5), mz + sz * (w + SIDEWALK_W - 0.5)) !== 1;
-            // linia krawędziowa jezdni na głównych drogach
-            if (MAJOR.test(t) && innerFree) addMark(x0 + ux * s0 + sx * (w - 0.45), z0 + uz * s0 + sz * (w - 0.45), x0 + ux * s1 + sx * (w - 0.45), z0 + uz * s1 + sz * (w - 0.45), 0.15, y + 0.01);
+            const e0x = x0 + ux * s0 + sx * (w - 0.45), e0z = z0 + uz * s0 + sz * (w - 0.45), e1x = x0 + ux * s1 + sx * (w - 0.45), e1z = z0 + uz * s1 + sz * (w - 0.45);
+            if (MAJOR.test(t) && innerFree) addMark(e0x, e0z, e1x, e1z, 0.15, hAt(i, s0 / l, e0x, e0z) + y + 0.01, hAt(i, s1 / l, e1x, e1z) + y + 0.01);
             if (!hasSW || !innerFree || !outerFree) continue;
             const ax = x0 + ux * s0, az = z0 + uz * s0, bx = x0 + ux * s1, bz = z0 + uz * s1;
-            const P = (bxp, bzp, off, yy) => [bxp + sx * off, yy, bzp + sz * off];
-            // ściana krawężnika
-            swQuad([P(ax, az, w, 0.03), P(bx, bz, w, 0.03), P(ax, az, w, SWY), P(bx, bz, w, SWY)], curbSide);
-            // górna powierzchnia krawężnika (jaśniejsza)
-            swQuad([P(ax, az, w, SWY), P(bx, bz, w, SWY), P(ax, az, w + 0.3, SWY), P(bx, bz, w + 0.3, SWY)], curbC);
-            // płyty chodnika
-            swQuad([P(ax, az, w + 0.3, SWY), P(bx, bz, w + 0.3, SWY), P(ax, az, w + SIDEWALK_W, SWY), P(bx, bz, w + SIDEWALK_W, SWY)], walkC);
+            const P = (bxp, bzp, off, yy, s) => { const px = bxp + sx * off, pz = bzp + sz * off; return [px, yy + hAt(i, s / l, px, pz), pz]; };
+            swQuad([P(ax, az, w, 0.03, s0), P(bx, bz, w, 0.03, s1), P(ax, az, w, SWY, s0), P(bx, bz, w, SWY, s1)], curbSide);
+            swQuad([P(ax, az, w, SWY, s0), P(bx, bz, w, SWY, s1), P(ax, az, w + 0.3, SWY, s0), P(bx, bz, w + 0.3, SWY, s1)], curbC);
+            swQuad([P(ax, az, w + 0.3, SWY, s0), P(bx, bz, w + 0.3, SWY, s1), P(ax, az, w + SIDEWALK_W, SWY, s0), P(bx, bz, w + SIDEWALK_W, SWY, s1)], walkC);
           }
         }
       }
@@ -265,11 +388,12 @@ export class World {
       for (let i = 0; i < n; i++) {
         const x = p[i * 2], z = p[i * 2 + 1];
         if (!inBounds(x, z, 50)) continue;
-        const ci = addVert(x, y - 0.002, z, c);
+        const di = Math.min(i, n - 2), df = i > n - 2 ? 1 : 0;
+        const ci = addVert(x, hAt(di, df, x, z) + y - 0.002, z, c);
         const seg = 10;
         for (let k = 0; k < seg; k++) {
-          const a0 = (k / seg) * Math.PI * 2;
-          addVert(x + Math.cos(a0) * w, y - 0.002, z + Math.sin(a0) * w, c);
+          const a0 = (k / seg) * Math.PI * 2, rx = x + Math.cos(a0) * w, rz = z + Math.sin(a0) * w;
+          addVert(rx, hAt(di, df, rx, rz) + y - 0.002, rz, c);
         }
         for (let k = 0; k < seg; k++) idx.push(ci, ci + 1 + ((k + 1) % seg), ci + 1 + k);
       }
@@ -302,7 +426,7 @@ export class World {
     const rp = [];
     for (const p of this.data.rails || []) for (let i = 0; i < p.length - 2; i += 2) {
       if (!inBounds(p[i], p[i + 1])) continue;
-      rp.push(p[i], 0.09, p[i + 1], p[i + 2], 0.09, p[i + 3]);
+      rp.push(p[i], this.terrain.at(p[i], p[i + 1]) + 0.09, p[i + 1], p[i + 2], this.terrain.at(p[i + 2], p[i + 3]) + 0.09, p[i + 3]);
     }
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
@@ -325,10 +449,11 @@ export class World {
         const y = 0.085;
         for (let o = -wRoad / 2 + 0.6; o <= wRoad / 2 - 0.4; o += 1.0) {
           const sx = cx + px * o, sz = cz + pz * o;
-          addMark(sx - ux * 1.5, sz - uz * 1.5, sx + ux * 1.5, sz + uz * 1.5, 0.5, y);
+          const yy = this.terrain.at(sx, sz) + y;
+          addMark(sx - ux * 1.5, sz - uz * 1.5, sx + ux * 1.5, sz + uz * 1.5, 0.5, yy);
         }
         // linia zatrzymania
-        addMark(n.x + ux * 11, n.z + uz * 11, n.x + ux * 11 - px * (wRoad / 2 - 0.4), n.z + uz * 11 - pz * (wRoad / 2 - 0.4), 0.35, y);
+        addMark(n.x + ux * 11, n.z + uz * 11, n.x + ux * 11 - px * (wRoad / 2 - 0.4), n.z + uz * 11 - pz * (wRoad / 2 - 0.4), 0.35, this.terrain.at(n.x + ux * 11, n.z + uz * 11) + y);
         count++;
       }
     }
@@ -349,7 +474,7 @@ export class World {
     // siatka krawędzi do kolizji
     this.cell = 16;
     this.grid = new Map();
-    const addEdge = (x0, z0, x1, z1) => {
+    const addEdge = this.addEdge = (x0, z0, x1, z1) => {
       const e = [x0, z0, x1, z1];
       const minI = Math.floor(Math.min(x0, x1) / this.cell), maxI = Math.floor(Math.max(x0, x1) / this.cell);
       const minJ = Math.floor(Math.min(z0, z1) / this.cell), maxJ = Math.floor(Math.max(z0, z1) / this.cell);
@@ -360,7 +485,7 @@ export class World {
       }
     };
     let bi = 0;
-    for (const [hTag, p0, colTag] of this.data.buildings) {
+    for (const [hTag, p0, colTag, kind] of this.data.buildings) {
       bi++;
       if (p0.length < 8) continue;
       let p = p0;
@@ -377,6 +502,11 @@ export class World {
       const rnd = hash(bi);
       let h = hTag || (area < 50 ? 3 + rnd * 1.5 : area < 150 ? 7 + rnd * 5 : 13 + rnd * 9);
       h = Math.min(h, 90);
+      if (kind === 'station') { this.stationFoot = p; continue; } // dworzec budowany osobno (railway.js)
+      // podstawa budynku: najniższy punkt terenu pod obrysem, dach: średnia + wysokość
+      let tMin = 1e9, tSum = 0;
+      for (let i = 0; i < n; i++) { const t = this.terrain.at(p[i * 2], p[i * 2 + 1]); tMin = Math.min(tMin, t); tSum += t; }
+      const y0 = tMin - 0.5, yT = tSum / n + h;
       c.set(colTag || FACADES[Math.floor(rnd * FACADES.length)]);
       const roofC = new THREE.Color().copy(c).multiplyScalar(0.55).lerp(new THREE.Color(0x6b4a3a), 0.4);
       // orientacja: CCW w płaszczyźnie (x,z)
@@ -388,9 +518,9 @@ export class World {
         if (!ccw) { [x0, x1] = [x1, x0]; [z0, z1] = [z1, z0]; }
         const len = Math.hypot(x1 - x0, z1 - z0);
         const u0 = acc / 3.2, u1 = (acc + len) / 3.2; acc += len;
-        const v1 = h / 3.2;
-        wallPos.push(x0, 0, z0, x1, 0, z1, x1, h, z1, x0, 0, z0, x1, h, z1, x0, h, z0);
-        wallUv.push(u0, 0, u1, 0, u1, v1, u0, 0, u1, v1, u0, v1);
+        const v0 = (y0 - yT + h) / 3.2, v1 = h / 3.2;
+        wallPos.push(x0, y0, z0, x1, y0, z1, x1, yT, z1, x0, y0, z0, x1, yT, z1, x0, yT, z0);
+        wallUv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
         const shade = 0.85 + 0.15 * Math.abs(Math.sin(Math.atan2(z1 - z0, x1 - x0)));
         for (let k = 0; k < 6; k++) wallCol.push(c.r * shade, c.g * shade, c.b * shade);
         addEdge(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]);
@@ -402,7 +532,7 @@ export class World {
       for (const t of tris) {
         // kolejność tak, by normalna była w górę
         const [a, b, d] = THREE.ShapeUtils.isClockWise(contour) ? [t[0], t[1], t[2]] : [t[0], t[2], t[1]];
-        for (const k of [a, b, d]) { roofPos.push(contour[k].x, h, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
+        for (const k of [a, b, d]) { roofPos.push(contour[k].x, yT, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
       }
     }
     const wg = new THREE.BufferGeometry();
@@ -460,18 +590,21 @@ export class World {
       if (!n) { n = { id: list.length, x, z, adj: [], names: new Set() }; nodes.set(k, n); list.push(n); }
       return n;
     };
-    for (const [t, name, , p] of this.data.roads) {
-      if (t === 'pedestrian' || t === 'service') continue;
+    this.data.roads.forEach(([t, name, , p], ri) => {
+      if (t === 'pedestrian' || t === 'service') return;
+      const deck = this.roadDeck.get(ri);
       for (let i = 0; i < p.length - 2; i += 2) {
         if (!inBounds(p[i], p[i + 1], -30) || !inBounds(p[i + 2], p[i + 3], -30)) continue;
         const a = get(p[i], p[i + 1]), b = get(p[i + 2], p[i + 3]);
+        if (a.y === undefined) a.y = deck ? deck[i / 2] + 0.06 : this.terrain.at(a.x, a.z);
+        if (b.y === undefined) b.y = deck ? deck[i / 2 + 1] + 0.06 : this.terrain.at(b.x, b.z);
         const l = Math.hypot(a.x - b.x, a.z - b.z);
         if (l < 0.01) continue;
         const rw = ROAD_W[t] || 6;
         a.adj.push([b.id, l, rw]); b.adj.push([a.id, l, rw]);
         if (name) { a.names.add(name); b.names.add(name); }
       }
-    }
+    });
     // tylko największa spójna składowa
     const comp = new Int32Array(list.length).fill(-1);
     let best = -1, bestSize = 0;

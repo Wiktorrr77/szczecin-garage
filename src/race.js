@@ -41,9 +41,9 @@ function densify(pts, step = 4) {
     const a = pts[i], b = pts[i + 1];
     const l = Math.hypot(b.x - a.x, b.z - a.z);
     const n = Math.max(1, Math.ceil(l / step));
-    for (let k = 0; k < n; k++) out.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n });
+    for (let k = 0; k < n; k++) out.push({ x: a.x + (b.x - a.x) * k / n, y: (a.y || 0) + ((b.y || 0) - (a.y || 0)) * k / n, z: a.z + (b.z - a.z) * k / n });
   }
-  out.push({ x: pts[pts.length - 1].x, z: pts[pts.length - 1].z });
+  out.push({ x: pts[pts.length - 1].x, y: pts[pts.length - 1].y || 0, z: pts[pts.length - 1].z });
   // wygładzenie
   for (let it = 0; it < 3; it++) for (let i = 1; i < out.length - 1; i++) {
     out[i].x = (out[i - 1].x + out[i].x * 2 + out[i + 1].x) / 4;
@@ -87,7 +87,7 @@ export function buildRoute(world, race) {
   for (let i = 1; i < line.length; i++) {
     if (line[i].s >= next || i === line.length - 1) {
       const a = line[Math.max(0, i - 2)], b = line[Math.min(line.length - 1, i + 2)];
-      cps.push({ x: line[i].x, z: line[i].z, h: Math.atan2(b.x - a.x, b.z - a.z), s: line[i].s, i });
+      cps.push({ x: line[i].x, y: line[i].y, z: line[i].z, h: Math.atan2(b.x - a.x, b.z - a.z), s: line[i].s, i });
       next = line[i].s + 110;
     }
   }
@@ -139,7 +139,7 @@ export class Race {
   }
 
   buildRouteLine() {
-    const pts = this.route.line.map(p => new THREE.Vector3(p.x, 0.15, p.z));
+    const pts = this.route.line.map(p => new THREE.Vector3(p.x, (p.y || 0) + 0.15, p.z));
     const g = new THREE.BufferGeometry().setFromPoints(pts);
     this.group.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x2fd0ff, transparent: true, opacity: 0.5 })));
   }
@@ -152,7 +152,7 @@ export class Race {
       if (idx >= this.totalCps) { g.visible = false; continue; }
       g.visible = true;
       const cp = cps[idx % cps.length];
-      g.position.set(cp.x, 0, cp.z);
+      g.position.set(cp.x, cp.y || 0, cp.z);
       g.rotation.y = cp.h;
       const last = idx === this.totalCps - 1;
       g.userData.ring.material = last ? this.finMat : g.userData.ring.material;
@@ -169,7 +169,7 @@ export class Race {
     const fx = Math.sin(dir), fz = Math.cos(dir), rx = -fz, rz = fx;
     const slots = [[0, -2.2], [0, 2.2], [-8, -2.2], [-8, 2.2]];
     const pSlot = slots[3];
-    this.playerStart = { x: start.x + fx * pSlot[0] + rx * pSlot[1], z: start.z + fz * pSlot[0] + rz * pSlot[1], h: dir };
+    this.playerStart = { x: start.x + fx * pSlot[0] + rx * pSlot[1], z: start.z + fz * pSlot[0] + rz * pSlot[1], h: dir, y: start.y };
     for (let i = 0; i < 3; i++) {
       const model = AI_MODELS[(i + this.def.id.length) % AI_MODELS.length];
       const car = newCar(model, 'ai' + i);
@@ -214,7 +214,7 @@ export class Race {
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (line[m].s <= s) lo = m; else hi = m; }
     const a = line[lo], b = line[hi];
     const t = (s - a.s) / ((b.s - a.s) || 1);
-    return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
   }
 
   update(dt, phys) {
@@ -252,7 +252,7 @@ export class Race {
       else a.v = Math.max(target, a.v - 12 * dt);
       // kolizja z graczem
       const p = this.pointAt(a.s);
-      const dx = phys.x - p.x, dz = phys.z - p.z, d = Math.hypot(dx, dz);
+      const dx = phys.x - p.x, dz = phys.z - p.z, d = Math.abs((p.y || 0) - phys.y) > 2.5 ? 1e9 : Math.hypot(dx, dz);
       if (d < 2.6 && d > 0.01) {
         const push = (2.6 - d);
         phys.x += dx / d * push * 0.7; phys.z += dz / d * push * 0.7;
@@ -302,7 +302,8 @@ export class Race {
     const p = this.pointAt(a.s), q = this.pointAt(a.s + 3);
     const h = Math.atan2(q.x - p.x, q.z - p.z);
     const rx = -Math.cos(h), rz = Math.sin(h);
-    a.mesh.position.set(p.x + rx * a.lane, 0, p.z + rz * a.lane);
+    a.mesh.position.set(p.x + rx * a.lane, p.y, p.z + rz * a.lane);
+    a.y = p.y;
     a.mesh.rotation.y = h;
     const ud = a.mesh.userData;
     for (const w of ud.wheels) w.rotation.x += a.v * dt / ud.wheelR;

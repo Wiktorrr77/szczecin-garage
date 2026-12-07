@@ -17,6 +17,9 @@ Mapa (ulice, kamienice, parki, Odra) jest generowana z danych **OpenStreetMap**.
 - **Ruch uliczny:** 40 aut jeżdżących prawym pasem, zwalniających na skrzyżowaniach i przed przeszkodami.
 - **Fizyka:** model opon (kąty znoszenia), przenoszenie masy, elipsa tarcia, napęd FWD/RWD/AWD, ręczny, zawieszenie.
 - **Zniszczenia:** latarnie i drzewa przewracają się po uderzeniu, auta dostają wgnieceń, dymią, tracą moc i ściągają na bok; naprawa w garażu.
+- **Ukształtowanie terenu:** prawdziwe wysokości z modelu terenu (SRTM/EU-DEM przez AWS Terrain Tiles), np. skarpa Wałów Chrobrego; auta zwalniają pod górę.
+- **Mosty z OSM:** Trasa Zamkowa, Most Portowy, Most Zielony i pozostałe przeprawy z mapy – pomosty, balustrady i filary nad płynącą Odrą.
+- **Dworzec Szczecin Główny:** ceglany budynek z oknami w łukach, wieża z zegarem, napis, perony z wiatami, tory na podsypce i kursujący pociąg.
 
 ## Sterowanie
 | Klawisz | Akcja |
@@ -55,6 +58,8 @@ src/audio.js     dźwięk silnika i efekty
 src/props.js     niszczalne drzewa i latarnie
 src/traffic.js   ruch uliczny
 src/effects.js   dym, iskry, odłamki, ślady opon
+src/terrain.js   wysokość terenu (AWS Terrain Tiles), mosty: pomosty, balustrady, filary
+src/railway.js   tory, perony, wiaty, dworzec Szczecin Główny, pociąg
 ```
 
 ## Licencje

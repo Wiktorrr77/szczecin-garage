@@ -34,17 +34,44 @@ export function initUI(game) {
   }
 
   // zakup lub wybór opcji kosmetycznej
+  // podgląd: niekupiona część najpierw pokazuje się na aucie, zakup dopiero po potwierdzeniu
+  let pending = null;
+  const FOCUS = { rim: [1.55, 0.12, 6], rimColor: [1.55, 0.12, 6], spoiler: [2.6, 0.35, 8], decal: [1.3, 0.2, 8.5], neon: [0.9, 0.08, 9], finish: [0.7, 0.3, 9], tune: [1.2, 0.15, 8] };
+  function focus(kind) {
+    const f = FOCUS[kind];
+    if (!f) return;
+    game.orbit.auto = false;
+    game.orbit.ta = f[0]; game.orbit.te = f[1]; game.orbit.td = f[2];
+  }
+  function previewCar(mod) {
+    const tmp = JSON.parse(JSON.stringify(game.car));
+    mod(tmp);
+    game.showCar(tmp);
+  }
+  function cancelPreview() { if (pending) { pending = null; game.showCar(game.car); } }
   function choose(kind, id, price, apply) {
     const car = game.car;
     const key = kind + ':' + id;
-    if (!car.unlocked.includes(key)) {
-      if (game.save.money < price) { flashMsg('Za mało pieniędzy! Wygraj kilka wyścigów.'); return; }
-      game.save.money -= price;
-      car.unlocked.push(key);
-      game.audio.cash();
-      updateMoney(true);
+    focus(kind);
+    if (!car.unlocked.includes(key) && price > 0) {
+      pending = { kind, id, price, apply, name: id };
+      previewCar(apply);
+      renderGarage();
+      return;
     }
+    pending = null;
     apply(car);
+    changed();
+  }
+  function buyPending() {
+    const p = pending; if (!p) return;
+    const car = game.car;
+    if (game.save.money < p.price) { flashMsg('Za mało pieniędzy! Wygraj kilka wyścigów.'); return; }
+    game.save.money -= p.price;
+    car.unlocked.push(p.kind + ':' + p.id);
+    game.audio.cash(); updateMoney(true);
+    pending = null;
+    p.apply(car);
     changed();
   }
   function changed() { game.persist(); game.showCar(game.car); renderGarage(); }
@@ -60,8 +87,9 @@ export function initUI(game) {
     const car = game.car;
     return `<div class="opts">` + items.map(it => {
       const owned = car.unlocked.includes(kind + ':' + it.id) || it.price === 0;
-      return `<button class="opt ${current === it.id ? 'on' : ''}" data-k="${kind}" data-id="${it.id}" data-p="${it.price}">
-        <span>${it.name}</span><span class="price ${owned ? 'owned' : ''}">${owned ? (current === it.id ? 'zamontowane' : 'posiadane') : zl(it.price)}</span></button>`;
+      const pv = pending && pending.kind === kind && pending.id === it.id;
+      return `<button class="opt ${current === it.id ? 'on' : ''} ${pv ? 'pv' : ''}" data-k="${kind}" data-id="${it.id}" data-p="${it.price}">
+        <span>${it.name}</span><span class="price ${owned ? 'owned' : ''}">${pv ? '👁 podgląd – ' + zl(it.price) : owned ? (current === it.id ? 'zamontowane' : 'posiadane') : zl(it.price) + ' · kliknij, by zobaczyć'}</span></button>`;
     }).join('') + `</div>`;
     void apply;
   }
@@ -79,6 +107,12 @@ export function initUI(game) {
     const car = game.car;
     $('gTabs').innerHTML = TABS.map(([id, n]) => `<button class="${tab === id ? 'on' : ''}" data-tab="${id}">${n}</button>`).join('');
     let h = '';
+    if (pending) {
+      const enough = game.save.money >= pending.price;
+      h += `<div class="previewBar"><div>👁 <b>Podgląd</b> – tak będzie wyglądać Twoje auto</div>
+        <div class="row"><button class="big" id="pvBuy" ${enough ? '' : 'disabled'}>Kup za ${zl(pending.price)}</button><button id="pvCancel">Anuluj</button></div>
+        ${enough ? '' : '<div style="color:#ff7a7a;font-size:13px">Brakuje ' + zl(pending.price - game.save.money) + '</div>'}</div>`;
+    }
     if (tab === 'cars') {
       h += `<div class="sect">Twoje auta (${game.save.cars.length})</div><div class="list" style="overflow:visible">`;
       for (const c of game.save.cars) {
@@ -139,13 +173,15 @@ export function initUI(game) {
 
   function bindGarage() {
     const car = game.car;
-    $('gTabs').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderGarage(); });
+    $('gTabs').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { cancelPreview(); tab = b.dataset.tab; focus({ rims: 'rim', body: 'spoiler', decals: 'decal', paint: 'finish', tune: 'tune' }[tab]); renderGarage(); });
+    const pb = $('pvBuy'); if (pb) pb.onclick = buyPending;
+    const pc = $('pvCancel'); if (pc) pc.onclick = () => { cancelPreview(); renderGarage(); };
     $('gBody').querySelectorAll('[data-car]').forEach(b => b.onclick = () => { game.save.current = b.dataset.car; changed(); });
     $('gBody').querySelectorAll('.opt').forEach(b => b.onclick = () => {
       const k = b.dataset.k, id = b.dataset.id;
       choose(k, id, +b.dataset.p, c => { c[k] = id; });
     });
-    $('gBody').querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { car[b.dataset.sw] = b.dataset.c; changed(); });
+    $('gBody').querySelectorAll('[data-sw]').forEach(b => b.onclick = () => { pending = null; car[b.dataset.sw] = b.dataset.c; if (b.dataset.sw === 'rimColor') focus('rim'); changed(); });
     const on = (id, ev, fn) => { const el = $(id); if (el) el.addEventListener(ev, fn); };
     on('paintPick', 'change', e => { car.paint = e.target.value; changed(); });
     on('rimPick', 'change', e => { car.rimColor = e.target.value; changed(); });
@@ -245,6 +281,7 @@ export function initUI(game) {
   }
 
   function refresh(state) {
+    if (state !== 'garage') pending = null;
     if (state === 'garage') renderGarage();
     if (state === 'dealer') renderDealer();
     if (state === 'races') { game.showCar(game.car); renderRaces(); }

@@ -53,11 +53,11 @@ export class Effects {
   }
 
   sparks(x, z, n) {
-    for (let i = 0; i < n; i++) this.parts.push({ x, y: 0.6, z, vx: (Math.random() - 0.5) * 8, vy: Math.random() * 5, vz: (Math.random() - 0.5) * 8, life: 0.4 + Math.random() * 0.4, c: [1, 0.75 + Math.random() * 0.25, 0.3] });
+    for (let i = 0; i < n; i++) this.parts.push({ x, y: (this.baseY || 0) + 0.6, fl: this.baseY || 0, z, vx: (Math.random() - 0.5) * 8, vy: Math.random() * 5, vz: (Math.random() - 0.5) * 8, life: 0.4 + Math.random() * 0.4, c: [1, 0.75 + Math.random() * 0.25, 0.3] });
   }
   debris(x, z, type) {
     const c = type === 'tree' ? [0.25, 0.45, 0.18] : [0.25, 0.27, 0.3];
-    for (let i = 0; i < 25; i++) this.parts.push({ x, y: 1 + Math.random() * 3, z, vx: (Math.random() - 0.5) * 6, vy: Math.random() * 3, vz: (Math.random() - 0.5) * 6, life: 1 + Math.random(), c });
+    for (let i = 0; i < 25; i++) this.parts.push({ x, y: (this.baseY || 0) + 1 + Math.random() * 3, fl: this.baseY || 0, z, vx: (Math.random() - 0.5) * 6, vy: Math.random() * 3, vz: (Math.random() - 0.5) * 6, life: 1 + Math.random(), c });
   }
 
   addSkid(a0, a1, b0, b1) {
@@ -66,7 +66,7 @@ export class Effects {
       const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz);
       if (l < 0.05 || l > 3) continue;
       const nx = -dz / l * w, nz = dx / l * w;
-      const o = (this.skidN % SKID_MAX) * 18, y = 0.1;
+      const o = (this.skidN % SKID_MAX) * 18, y = (this.baseY || 0) + 0.1;
       const arr = this.skidPos;
       const v = [p[0] + nx, y, p[1] + nz, p[0] - nx, y, p[1] - nz, q[0] + nx, y, q[1] + nz, p[0] - nx, y, p[1] - nz, q[0] - nx, y, q[1] - nz, q[0] + nx, y, q[1] + nz];
       arr.set(v, o);
@@ -78,6 +78,7 @@ export class Effects {
   }
 
   update(dt, phys, inp) {
+    this.baseY = phys.y;
     // dym
     const dmg = phys.dmg;
     const fx = Math.sin(phys.h), fz = Math.cos(phys.h);
@@ -109,8 +110,8 @@ export class Effects {
     this.parts = this.parts.filter(p => (p.life -= dt) > 0);
     if (this.parts.length > this.partMax) this.parts.splice(0, this.parts.length - this.partMax);
     for (const p of this.parts) {
-      p.vy -= 12 * dt; p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt;
-      if (p.y <= 0.05) { p.vx *= 0.8; p.vz *= 0.8; p.vy = Math.abs(p.vy) * 0.3; }
+      p.vy -= 12 * dt; p.x += p.vx * dt; p.y = Math.max(p.fl + 0.05, p.y + p.vy * dt); p.z += p.vz * dt;
+      if (p.y <= p.fl + 0.05) { p.vx *= 0.8; p.vz *= 0.8; p.vy = Math.abs(p.vy) * 0.3; }
       this.pPos.set([p.x, p.y, p.z], n * 3); this.pCol.set(p.c, n * 3); n++;
     }
     this.points.geometry.setDrawRange(0, n);

@@ -108,7 +108,7 @@ class Game {
     }
     this.orbit = { a: 0.7, e: 0.28, d: 9, drag: false, auto: true };
     const cv = $('c');
-    cv.addEventListener('pointerdown', e => { this.orbit.drag = true; this.orbit.px = e.clientX; this.orbit.py = e.clientY; this.orbit.auto = false; });
+    cv.addEventListener('pointerdown', e => { this.orbit.ta = undefined; this.orbit.drag = true; this.orbit.px = e.clientX; this.orbit.py = e.clientY; this.orbit.auto = false; });
     window.addEventListener('pointerup', () => { this.orbit.drag = false; });
     window.addEventListener('pointermove', e => {
       if (!this.orbit.drag) return;
@@ -255,7 +255,7 @@ class Game {
         const g = new THREE.Group();
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.5, 8), mat); pole.position.y = 2.25; g.add(pole);
         const cam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 1.1), box); cam.position.y = 4.6; g.add(cam);
-        g.position.set(n.x + 7, 0, n.z); this.scene.add(g);
+        g.position.set(n.x + 7, this.world.terrain.at(n.x + 7, n.z), n.z); this.scene.add(g);
         this.traps.push({ x: n.x, z: n.z, name, cool: 0, group: g });
       }
     }
@@ -286,8 +286,8 @@ class Game {
     this.spawnPlayer();
     this.race = new Race(this, def, this.car);
     const st = this.race.playerStart;
-    this.phys.place(st.x, st.z, st.h);
-    this.lastSafe = { x: st.x, z: st.z, h: st.h };
+    this.phys.place(st.x, st.z, st.h, st.y !== undefined ? st.y : this.world.groundY(st.x, st.z));
+    this.lastSafe = { x: st.x, z: st.z, h: st.h, y: this.phys.y };
     this.snapCamera();
     $('arrow').style.display = 'block';
   }
@@ -323,8 +323,8 @@ class Game {
       const m = this.world.nodes[n.adj[0][0]];
       h = Math.atan2(m.x - n.x, m.z - n.z);
     }
-    this.phys.place(n.x, n.z, h);
-    this.lastSafe = { x: n.x, z: n.z, h };
+    this.phys.place(n.x, n.z, h, n.y);
+    this.lastSafe = { x: n.x, z: n.z, h, y: n.y };
   }
 
   toast(msg, t = 2200) {
@@ -418,6 +418,13 @@ class Game {
   updateShowroom(dt) {
     const o = this.orbit;
     if (o.auto) o.a += dt * 0.25;
+    else if (o.ta !== undefined) {
+      // płynny najazd kamery na oglądaną część
+      let d = o.ta - o.a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      const k = Math.min(1, dt * 3);
+      o.a += d * k; o.e += (o.te - o.e) * k; o.d += (o.td - o.d) * k;
+      if (Math.abs(d) < 0.01 && !o.drag) o.ta = undefined;
+    }
     const target = new THREE.Vector3(0, 0.7, 0);
     // na szerokim ekranie przesuń auto w lewo, gdy panel boczny jest otwarty
     const side = ['garage', 'dealer', 'races'].includes(this.state) && window.innerWidth > 700;
@@ -441,12 +448,12 @@ class Game {
 
     // woda
     const surf = this.world.surface(p.x, p.z);
-    if (surf === 2) {
+    if (surf === 2 && p.y < 1.5 && this.world.isWater(p.x, p.z)) {
       this.toast('Plusk! Auto w Odrze… holujemy z powrotem');
-      p.place(this.lastSafe.x, this.lastSafe.z, this.lastSafe.h);
+      p.place(this.lastSafe.x, this.lastSafe.z, this.lastSafe.h, this.lastSafe.y);
     } else if (surf === 1 && Math.abs(p.speed) > 2) {
       this._safeT = (this._safeT || 0) + dt;
-      if (this._safeT > 0.5) { this._safeT = 0; this.lastSafe = { x: p.x, z: p.z, h: p.h }; }
+      if (this._safeT > 0.5) { this._safeT = 0; this.lastSafe = { x: p.x, z: p.z, h: p.h, y: p.y }; }
     }
 
     // obiekty i ruch uliczny
@@ -457,6 +464,11 @@ class Game {
       if (broke) this.fx.debris(prop.x, prop.z, prop.type);
     });
     this.props.update(dt);
+    this.world.update(dt);
+    if (this.world.railway) this.world.railway.collide(p, (sp, nx, nz) => {
+      this.audio.crash(sp * 2);
+      this.carHit(-nx * p.wid / 2, -nz * p.wid / 2, nx, nz, sp * 1.5);
+    });
     this.traffic.update(dt, p, (hit, po, nx, nz) => {
       this.audio.crash(hit * 1.5);
       const fx = Math.sin(p.h), fz = Math.cos(p.h);
@@ -475,7 +487,7 @@ class Game {
     // model gracza
     const m = this.playerMesh;
     m.position.set(p.x, p.y, p.z);
-    m.rotation.y = p.h;
+    m.rotation.set(-p.slopePitch, p.h, p.slopeRoll, 'YXZ');
     const ud = m.userData;
     for (const w of ud.wheels) w.rotation.x = p.wheelSpin;
     for (const pv of ud.pivots) pv.rotation.y = -p.steer;
@@ -500,8 +512,8 @@ class Game {
     this.audio.engine(p.rpm, inp.throttle, true, p.slip * Math.min(1, Math.abs(p.speed) / 8));
 
     this.updateCamera(dt);
-    this.sun.position.set(p.x + 80, 160, p.z + 50);
-    this.sun.target.position.set(p.x, 0, p.z);
+    this.sun.position.set(p.x + 80, p.y + 160, p.z + 50);
+    this.sun.target.position.set(p.x, p.y, p.z);
     this.updateHUD(racing);
   }
 
@@ -513,8 +525,8 @@ class Game {
     const sp = Math.abs(p.speed);
     let pos, look;
     if (this.camMode === 1) {
-      pos = new THREE.Vector3(p.x + fx * 0.3, 1.25, p.z + fz * 0.3);
-      look = new THREE.Vector3(p.x + fx * 20, 1.0, p.z + fz * 20);
+      pos = new THREE.Vector3(p.x + fx * 0.3, p.y + 1.25, p.z + fz * 0.3);
+      look = new THREE.Vector3(p.x + fx * 20, p.y + 1.0 + Math.tan(p.slopePitch) * 20, p.z + fz * 20);
       c.position.copy(pos); c.lookAt(look);
     } else {
       const dist = (this.camMode === 2 ? 13 : 7) + sp * 0.04, hgt = this.camMode === 2 ? 6 : 2.8;
@@ -523,8 +535,9 @@ class Game {
       let dh = p.h - this.camH; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
       this.camH += dh * Math.min(1, dt * 4);
       if (p.speed < -3) { /* przy cofaniu nie obracaj kamery */ }
-      pos = new THREE.Vector3(p.x - Math.sin(this.camH) * dist, hgt, p.z - Math.cos(this.camH) * dist);
-      look = new THREE.Vector3(p.x + fx * 4, 1.1, p.z + fz * 4);
+      const gy = Math.max(p.y, this.world.groundY(p.x - Math.sin(this.camH) * dist, p.z - Math.cos(this.camH) * dist, p.y) - 1);
+      pos = new THREE.Vector3(p.x - Math.sin(this.camH) * dist, gy + hgt, p.z - Math.cos(this.camH) * dist);
+      look = new THREE.Vector3(p.x + fx * 4, p.y + 1.1, p.z + fz * 4);
       this.camPos.lerp(pos, dt >= 1 ? 1 : Math.min(1, dt * 10));
       c.position.copy(this.camPos);
       if (this.shake > 0) {

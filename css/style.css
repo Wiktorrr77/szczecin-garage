@@ -117,3 +117,5 @@ input[type=color] { width: 44px; height: 34px; border: 0; background: none; padd
 #street:empty { display: none; }
 @media (max-width: 700px) { #street { left: 170px; bottom: 120px; font-size: 14px; } }
 #dmg { position: absolute; right: 28px; bottom: 128px; font-size: 15px; text-shadow: 0 2px 4px #000; }
+.previewBar { background: #2a2410; border: 2px solid #ffcc00; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.opt.pv { border-color: #2fd0ff; background: #1b2d3a; }
