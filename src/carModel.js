@@ -265,8 +265,8 @@ export function buildCar(car) {
     }
     for (const side of [-1, 1]) {
       const tex = decalTexture(car, side);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.8, L * 0.2), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-      m.position.set(0, H * 0.4, side * (W / 2 + 0.012));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.66, L * 0.165), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+      m.position.set(-L * 0.03, H * 0.43, side * (W / 2 + 0.012));
       if (side < 0) m.rotation.y = Math.PI;
       inner.add(m);
     }

@@ -108,26 +108,29 @@ export class World {
 
   // ---------- grunt i woda ----------
   buildGround() {
-    // tekstura gruntu z maski: zieleń, woda, chodniki
-    const w = this.mw, h = this.mh;
+    // tekstura gruntu rysowana wektorowo (1 px = 1 m): chodniki, trawniki, woda
+    const W0 = BOUNDS.maxX - BOUNDS.minX, H0 = BOUNDS.maxZ - BOUNDS.minZ;
     const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
+    cv.width = W0; cv.height = H0;
     const g = cv.getContext('2d');
-    const im = g.createImageData(w, h);
-    for (let i = 0; i < w * h; i++) {
-      const s = this.mask[i];
-      const n = (hash(i) - 0.5) * 14;
-      let c;
-      if (s === 3) c = [104 + n, 150 + n, 82 + n];
-      else if (s === 2) c = [52, 98, 140];
-      else c = [176 + n, 170 + n, 160 + n];
-      im.data[i * 4] = c[0]; im.data[i * 4 + 1] = c[1]; im.data[i * 4 + 2] = c[2]; im.data[i * 4 + 3] = 255;
-    }
-    g.putImageData(im, 0, 0);
+    g.fillStyle = '#b4aea2'; g.fillRect(0, 0, W0, H0);
+    // drobny szum (płyty chodnikowe)
+    const nc = document.createElement('canvas'); nc.width = nc.height = 64;
+    const ng = nc.getContext('2d'); const nd = ng.createImageData(64, 64);
+    for (let i = 0; i < 64 * 64; i++) { const v = 160 + hash(i) * 40 + ((i % 64) % 8 === 0 || Math.floor(i / 64) % 8 === 0 ? -25 : 0); nd.data.set([v, v * 0.97, v * 0.92, 255], i * 4); }
+    ng.putImageData(nd, 0, 0);
+    g.globalAlpha = 0.35; g.fillStyle = g.createPattern(nc, 'repeat'); g.fillRect(0, 0, W0, H0); g.globalAlpha = 1;
+    const tp = p => { g.beginPath(); for (let i = 0; i < p.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, p[i] - BOUNDS.minX, p[i + 1] - BOUNDS.minZ); };
+    g.fillStyle = '#6a9a52'; for (const p of this.data.green) { tp(p); g.fill(); }
+    g.strokeStyle = '#5c8a46'; g.lineWidth = 1.5; for (const p of this.data.green) { tp(p); g.stroke(); }
+    g.fillStyle = '#2f6290'; for (const p of this.data.water) { tp(p); g.fill('evenodd'); }
+    // krawężniki: szerszy jasny obrys pod jezdnią
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#c9c4b8';
+    for (const [t, , , p] of this.data.roads) { if (t === 'pedestrian') continue; g.lineWidth = (ROAD_W[t] || 6) + 3; tp(p); g.stroke(); }
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
-    const W = BOUNDS.maxX - BOUNDS.minX, H = BOUNDS.maxZ - BOUNDS.minZ;
+    const W = W0, H = H0;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(BOUNDS.minX + W / 2, 0, BOUNDS.minZ + H / 2);

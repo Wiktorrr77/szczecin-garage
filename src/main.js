@@ -27,6 +27,7 @@ class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.clock = new THREE.Timer();
+    this.env = this.makeEnv();
     this.setupCity();
     this.setupShowroom();
     window.addEventListener('resize', () => this.resize());
@@ -38,12 +39,38 @@ class Game {
   persist() { writeSave(this.save); }
 
   // ---------------- sceny ----------------
+  // proste otoczenie do odbić (lakier, chrom, szyby)
+  makeEnv() {
+    const es = new THREE.Scene();
+    const geo = new THREE.SphereGeometry(50, 32, 16);
+    const cols = [];
+    const pos = geo.attributes.position;
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / 50;
+      if (y > 0) c.setRGB(0.55 + 0.3 * (1 - y), 0.7 + 0.2 * (1 - y), 0.95); else c.setRGB(0.25, 0.24, 0.22).lerp(new THREE.Color(0.8, 0.8, 0.8), Math.max(0, 1 + y * 4));
+      cols.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    es.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    for (const [x, y, z, w, h] of [[0, 40, 0, 30, 30], [40, 15, 10, 6, 20], [-35, 12, -20, 10, 12]]) {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+      b.color = b.material.color.multiplyScalar(3);
+      b.position.set(x, y, z); b.lookAt(0, 0, 0); es.add(b);
+    }
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    const rt = pm.fromScene(es, 0.03);
+    pm.dispose();
+    return rt.texture;
+  }
+
   setupCity() {
     const s = this.scene = new THREE.Scene();
     s.background = new THREE.Color(0xa9c8e8);
+    s.environment = this.env; s.environmentIntensity = 0.45;
     s.fog = new THREE.Fog(0xa9c8e8, 250, 900);
     this.camera = new THREE.PerspectiveCamera(65, 1, 0.3, 2500);
-    s.add(new THREE.HemisphereLight(0xdfeeff, 0x6b6250, 1.4));
+    s.add(new THREE.HemisphereLight(0xdfeeff, 0x6b6250, 1.0));
     const sun = this.sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -56,9 +83,10 @@ class Game {
   setupShowroom() {
     const s = this.show = new THREE.Scene();
     s.background = new THREE.Color(0x15181f);
+    s.environment = this.env; s.environmentIntensity = 0.8;
     s.fog = new THREE.Fog(0x15181f, 14, 40);
     this.showCam = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-    s.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.2));
+    s.add(new THREE.HemisphereLight(0xffffff, 0x333344, 0.7));
     const key = new THREE.DirectionalLight(0xffffff, 2.5); key.position.set(5, 8, 4); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     s.add(key);
@@ -237,6 +265,16 @@ class Game {
       if (e.code === 'KeyM') this.toast(this.audio.toggleMute() ? 'Dźwięk wyłączony' : 'Dźwięk włączony');
     });
     window.addEventListener('keyup', e => { this.keys[e.code] = false; });
+    // przyciski dotykowe (telefon / tablet)
+    if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+      const t = $('touch'); t.classList.remove('hidden');
+      t.querySelectorAll('[data-key]').forEach(b => {
+        const k = b.dataset.key;
+        b.addEventListener('pointerdown', e => { e.preventDefault(); this.keys[k] = true; this.audio.init(); this.audio.resume(); });
+        for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { this.keys[k] = false; });
+      });
+      $('tPause').addEventListener('click', () => this.togglePause());
+    }
     window.addEventListener('blur', () => { this.keys = {}; });
   }
 
@@ -275,13 +313,24 @@ class Game {
   loop() {
     requestAnimationFrame(() => this.loop());
     this.clock.update(); const dt = Math.min(0.05, this.clock.getDelta());
-    if (this.state === 'drive' || this.state === 'race') this.updateCity(dt);
+    if (this.state === 'drive' || this.state === 'race') { this.updateCity(dt); this.adaptQuality(dt); }
     if (this.state === 'drive' || this.state === 'race' || (this.state === 'pause')) {
       this.renderer.render(this.scene, this.camera);
     } else {
       this.updateShowroom(dt);
       this.renderer.render(this.show, this.showCam);
     }
+  }
+
+  // automatyczne obniżanie jakości na słabszych komputerach
+  adaptQuality(dt) {
+    const q = this._q || (this._q = { t: 0, n: 0, level: 0 });
+    q.t += dt; q.n++;
+    if (q.t < 3) return;
+    const fps = q.n / q.t; q.t = 0; q.n = 0;
+    if (fps < 38 && q.level === 0) { q.level = 1; this.renderer.setPixelRatio(1); this.resize(); }
+    else if (fps < 30 && q.level === 1) { q.level = 2; this.sun.castShadow = false; this.scene.fog.far = 600; this.camera.far = 900; this.camera.updateProjectionMatrix(); }
+    else if (fps < 24 && q.level === 2) { q.level = 3; this.renderer.setPixelRatio(0.75); this.resize(); }
   }
 
   updateShowroom(dt) {

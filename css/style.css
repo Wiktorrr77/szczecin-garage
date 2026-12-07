@@ -104,3 +104,12 @@ input[type=color] { width: 44px; height: 34px; border: 0; background: none; padd
   .side { align-items: flex-end; }
   #menu { padding: 0; justify-content: center; }
 }
+
+#touch { position: absolute; inset: 0; pointer-events: none; }
+#touch button { pointer-events: auto; width: 78px; height: 78px; border-radius: 50%; font-size: 30px; background: #0007; border: 2px solid #fff5; touch-action: none; }
+#touch .tl { position: absolute; left: 20px; bottom: 250px; display: flex; gap: 14px; }
+#touch .tr { position: absolute; right: 20px; bottom: 120px; display: flex; gap: 12px; align-items: flex-end; }
+#touch .gas { height: 110px; border-radius: 20px; background: #2a7a2acc; }
+#touch .sm { width: 60px; height: 60px; font-size: 22px; }
+#touch .tp { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; font-size: 20px; }
+@media (max-width: 700px) { #minimap { width: 140px; height: 140px; } #speed { font-size: 44px; } #touch .tl { bottom: 30px; left: 180px; } }
