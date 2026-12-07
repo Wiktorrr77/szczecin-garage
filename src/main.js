@@ -194,10 +194,47 @@ class Game {
     $('raceInfo').innerHTML = '';
     $('countdown').textContent = '';
     $('arrow').style.display = 'none';
-    this.toast('Jazda swobodna – zwiedzaj Szczecin!');
+    this.toast('Jazda swobodna – przejedź szybko przez fotoradary, by zarobić!', 3500);
+    this.setupTraps();
+  }
+
+  // fotoradary w jeździe swobodnej: nagroda za prędkość
+  setupTraps() {
+    if (!this.traps) {
+      const spots = ['Aleja Niepodległości', 'Aleja Wyzwolenia', 'Aleja Piastów', 'Wały Chrobrego', 'Trasa Zamkowa im. Piotra Zaremby', 'Aleja Wojska Polskiego', 'Aleja Papieża Jana Pawła II', 'Krzysztofa Kolumba', 'Jana z Kolna'];
+      this.traps = [];
+      const mat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }), box = new THREE.MeshStandardMaterial({ color: 0xffcc00, emissive: 0x553300 });
+      for (const name of spots) {
+        const c = this.world.streetCenter(name); if (!c) continue;
+        const n = this.world.nearestNode(c[0], c[1], name); if (!n) continue;
+        const g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.5, 8), mat); pole.position.y = 2.25; g.add(pole);
+        const cam = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 1.1), box); cam.position.y = 4.6; g.add(cam);
+        g.position.set(n.x + 7, 0, n.z); this.scene.add(g);
+        this.traps.push({ x: n.x, z: n.z, name, cool: 0, group: g });
+      }
+    }
+    for (const t of this.traps) t.group.visible = true;
+  }
+
+  updateTraps(dt) {
+    if (!this.traps) return;
+    const p = this.phys;
+    for (const t of this.traps) {
+      t.cool = Math.max(0, t.cool - dt);
+      if (t.cool > 0 || Math.hypot(p.x - t.x, p.z - t.z) > 14) continue;
+      t.cool = 45;
+      const kmh = Math.round(Math.abs(p.speed) * 3.6);
+      const prize = Math.max(0, Math.round((kmh - 70) * 6 / 10) * 10);
+      if (prize > 0) {
+        this.save.money += prize; this.persist(); this.audio.cash();
+        this.toast(`📸 Fotoradar ${t.name}: ${kmh} km/h → +${prize} zł`, 3000);
+      } else this.toast(`📸 Fotoradar: ${kmh} km/h – za wolno! (min. 80 km/h)`, 2500);
+    }
   }
 
   startRace(def) {
+    if (this.traps) for (const t of this.traps) t.group.visible = false;
     this.audio.init(); this.audio.resume();
     this.raceDef = def;
     if (this.race) this.race.dispose();
@@ -380,6 +417,15 @@ class Game {
     ud.body.rotation.x += ((inp.brake && p.speed > 1 ? 0.025 : inp.throttle ? -0.015 : 0) - ud.body.rotation.x) * Math.min(1, dt * 5);
 
     if (this.race) this.race.update(dt, p);
+    else this.updateTraps(dt);
+    // nazwa ulicy
+    this._streetT = (this._streetT || 0) - dt;
+    if (this._streetT <= 0) {
+      this._streetT = 0.6;
+      const n = this.world.nearestNode(p.x, p.z);
+      const name = n && Math.hypot(n.x - p.x, n.z - p.z) < 40 ? [...n.names][0] || '' : '';
+      $('street').textContent = name;
+    }
     this.audio.engine(p.rpm, inp.throttle, true, p.slip * Math.min(1, Math.abs(p.speed) / 8));
 
     this.updateCamera(dt);

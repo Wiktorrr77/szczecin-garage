@@ -113,3 +113,6 @@ input[type=color] { width: 44px; height: 34px; border: 0; background: none; padd
 #touch .sm { width: 60px; height: 60px; font-size: 22px; }
 #touch .tp { position: absolute; top: 12px; right: 12px; width: 48px; height: 48px; font-size: 20px; }
 @media (max-width: 700px) { #minimap { width: 140px; height: 140px; } #speed { font-size: 44px; } #touch .tl { bottom: 30px; left: 180px; } }
+#street { position: absolute; left: 250px; bottom: 26px; font-size: 18px; font-weight: 700; text-shadow: 0 2px 4px #000; color: #fff; }
+#street:empty { display: none; }
+@media (max-width: 700px) { #street { left: 170px; bottom: 120px; font-size: 14px; } }
