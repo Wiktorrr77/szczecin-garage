@@ -14,6 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm install --no-save pngjs@7
       - run: node scripts/fetch-osm.mjs
       - name: Commit data
         run: |
