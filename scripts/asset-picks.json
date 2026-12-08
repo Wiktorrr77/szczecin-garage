@@ -1,22 +1,25 @@
 {
-  "res": "1k",
-  "phTextures": {
-    "asphalt": "asphalt_02",
-    "asphalt_clean": "clean_asphalt",
-    "sidewalk": "checkered_pavement_tiles",
-    "pavers": "patterned_concrete_pavers_03",
-    "cobble": "cobblestone_floor_08",
-    "bark": "bark_platanus",
-    "roof": "clay_roof_tiles_02"
-  },
-  "phHdris": { "sky": "kloofendal_48d_partly_cloudy_puresky" },
-  "hdriRes": "2k",
-  "acg": {
-    "grass": "Grass004",
-    "leaf24": "LeafSet024", "leaf22": "LeafSet022", "leaf14": "LeafSet014",
-    "f01": "Facade001", "f02": "Facade002", "f03": "Facade003", "f04": "Facade004", "f05": "Facade005", "f06": "Facade006",
-    "f07": "Facade007", "f08": "Facade008", "f09": "Facade009", "f10": "Facade010", "f11": "Facade011", "f12": "Facade012",
-    "f13": "Facade013", "f14": "Facade014", "f15": "Facade015", "f16": "Facade016", "f17": "Facade017",
-    "f18": "Facade018A", "f20": "Facade020A", "f22": "Facade022A", "f24": "Facade024A"
-  }
+ "res": "1k",
+ "phTextures": {
+  "asphalt": "clean_asphalt",
+  "asphalt_cracks": "asphalt_02",
+  "sidewalk": "floor_tiles_09",
+  "pavers": "concrete_pavers",
+  "cobble": "square_cobblestone",
+  "bark": "bark_platanus",
+  "plaster": "white_stucco_02",
+  "brick": "red_bricks_02",
+  "roof": "clay_roof_tiles_02"
+ },
+ "phHdris": {
+  "sky": "kloofendal_48d_partly_cloudy_puresky"
+ },
+ "hdriRes": "2k",
+ "acg": {
+  "grass": "Grass004",
+  "leaf24": "LeafSet024",
+  "f18": "Facade018A",
+  "f22": "Facade022A",
+  "f24": "Facade024A"
+ }
 }
