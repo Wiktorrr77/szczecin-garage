@@ -1,0 +1,62 @@
+[
+ {
+  "name": "asphalt",
+  "id": "clean_asphalt",
+  "src": "https://polyhaven.com/a/clean_asphalt",
+  "license": "CC0"
+ },
+ {
+  "name": "asphalt_cracks",
+  "id": "asphalt_02",
+  "src": "https://polyhaven.com/a/asphalt_02",
+  "license": "CC0"
+ },
+ {
+  "name": "sidewalk",
+  "id": "floor_tiles_09",
+  "src": "https://polyhaven.com/a/floor_tiles_09",
+  "license": "CC0"
+ },
+ {
+  "name": "bark",
+  "id": "bark_platanus",
+  "src": "https://polyhaven.com/a/bark_platanus",
+  "license": "CC0"
+ },
+ {
+  "name": "plaster",
+  "id": "white_stucco_02",
+  "src": "https://polyhaven.com/a/white_stucco_02",
+  "license": "CC0"
+ },
+ {
+  "name": "brick",
+  "id": "red_bricks_02",
+  "src": "https://polyhaven.com/a/red_bricks_02",
+  "license": "CC0"
+ },
+ {
+  "name": "roof",
+  "id": "clay_roof_tiles_02",
+  "src": "https://polyhaven.com/a/clay_roof_tiles_02",
+  "license": "CC0"
+ },
+ {
+  "name": "sky",
+  "id": "kloofendal_48d_partly_cloudy_puresky",
+  "src": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky",
+  "license": "CC0"
+ },
+ {
+  "name": "grass",
+  "id": "Grass004",
+  "src": "https://ambientcg.com/a/Grass004",
+  "license": "CC0"
+ },
+ {
+  "name": "leaf24",
+  "id": "LeafSet024",
+  "src": "https://ambientcg.com/a/LeafSet024",
+  "license": "CC0"
+ }
+]

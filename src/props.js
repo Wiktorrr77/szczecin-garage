@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOUNDS } from './world.js';
+import { tex, IMG } from './assets.js';
 
 // Niszczalne obiekty: drzewa (w parkach i szpalery wzdłuż ulic) oraz latarnie.
 function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -138,15 +139,55 @@ export class Props {
       g.deleteAttribute('normal'); const m = mergeVertices(g); m.computeVertexNormals();
       return m.toNonIndexed();
     };
-    const crownG = lumpy(2.5, 1); crownG.translate(0, 4.9, 0);
-    const crown2 = lumpy(1.8, 4); crown2.translate(0.7, 6.3, 0.4);
-    const crownM = mergeGeoms([crownG, crown2]);
-    this.trunkMesh = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 }), trees.length);
-    this.crownMesh = new THREE.InstancedMesh(crownM, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, map: leafTexture() }), trees.length);
+    const real = !!IMG.leaves0;
+    let crownM, crownMat, trunkMat;
+    if (real) {
+      // pień z korą + konary, korona z kęp prawdziwych liści (karty z przezroczystością)
+      const parts = [];
+      const tr = new THREE.CylinderGeometry(0.16, 0.27, 3.6, 9, 1, true); tr.translate(0, 1.8, 0); parts.push(tr);
+      for (let b = 0; b < 5; b++) {
+        const a = b / 5 * 6.283 + 0.4, len = 2.2 + hash(b * 7) * 0.8;
+        const br = new THREE.CylinderGeometry(0.06, 0.12, len, 6, 1, true); br.translate(0, len / 2, 0);
+        br.rotateZ(0.75 + hash(b) * 0.3); br.rotateY(a); br.translate(0, 3.1 + hash(b * 3) * 0.6, 0);
+        parts.push(br);
+      }
+      const trunkG2 = mergeGeoms(parts.map(g => g.toNonIndexed()));
+      const uvA = trunkG2.attributes.uv; for (let i = 0; i < uvA.count; i++) uvA.setXY(i, uvA.getX(i) * 2, uvA.getY(i) * 3);
+      trunkG.copy(trunkG2);
+      const cards = [], C = new THREE.Vector3(0, 5.3, 0), v = new THREE.Vector3(), nrm = new THREE.Vector3();
+      for (let k = 0; k < 46; k++) {
+        // punkt w elipsoidzie korony, karta zwrócona "na zewnątrz" z losowym obrotem
+        const u = hash(k * 1.7), w = hash(k * 3.1), r = Math.cbrt(hash(k * 5.3)) * 0.85 + 0.15;
+        const th = u * 6.283, ph = Math.acos(2 * w - 1);
+        v.set(Math.sin(ph) * Math.cos(th) * 2.7 * r, Math.cos(ph) * 2.1 * r, Math.sin(ph) * Math.sin(th) * 2.7 * r);
+        const sz = 1.7 + hash(k * 9.1) * 1.1;
+        const q = new THREE.PlaneGeometry(sz, sz);
+        q.rotateZ(hash(k * 2.2) * 6.283);
+        q.rotateX(-Math.PI / 2 * hash(k * 4.4));
+        q.rotateY(Math.atan2(v.x, v.z) + (hash(k * 6.6) - 0.5));
+        q.translate(C.x + v.x, C.y + v.y, C.z + v.z);
+        // normalne sferyczne od środka korony: miękkie, "objętościowe" światło
+        const pp = q.attributes.position, nn = q.attributes.normal;
+        for (let i = 0; i < pp.count; i++) { nrm.set(pp.getX(i), pp.getY(i) - C.y + 0.6, pp.getZ(i)).normalize(); nn.setXYZ(i, nrm.x, nrm.y, nrm.z); }
+        cards.push(q.toNonIndexed());
+      }
+      crownM = mergeGeoms(cards, true);
+      crownMat = new THREE.MeshStandardMaterial({ map: tex('leaves0'), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+      trunkMat = new THREE.MeshStandardMaterial({ map: tex('bark'), normalMap: tex('bark_n'), roughness: 0.95 });
+    } else {
+      const crownG = lumpy(2.5, 1); crownG.translate(0, 4.9, 0);
+      const crown2 = lumpy(1.8, 4); crown2.translate(0.7, 6.3, 0.4);
+      crownM = mergeGeoms([crownG, crown2]);
+      crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, map: leafTexture() });
+      trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 });
+    }
+    this.trunkMesh = new THREE.InstancedMesh(trunkG, trunkMat, trees.length);
+    this.crownMesh = new THREE.InstancedMesh(crownM, crownMat, trees.length);
     const col = new THREE.Color();
     trees.forEach((p, i) => {
       p.idx = i;
-      this.crownMesh.setColorAt(i, col.setHSL(0.24 + hash(i) * 0.1, 0.45 + hash(i + 1) * 0.15, 0.22 + hash(i + 2) * 0.12));
+      if (real) this.crownMesh.setColorAt(i, col.setHSL(0.2 + hash(i) * 0.08, 0.25 + hash(i + 1) * 0.2, 0.62 + hash(i + 2) * 0.22));
+      else this.crownMesh.setColorAt(i, col.setHSL(0.24 + hash(i) * 0.1, 0.45 + hash(i + 1) * 0.15, 0.22 + hash(i + 2) * 0.12));
     });
     // latarnia: słup + wysięgnik, oprawa świecąca
     const pole = new THREE.CylinderGeometry(0.08, 0.13, 6, 6); pole.translate(0, 3, 0);

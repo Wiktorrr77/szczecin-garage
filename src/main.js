@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { World, BOUNDS } from './world.js';
 import { buildCar, disposeCar, loadCarModels } from './carModel.js';
+import { preloadAssets, tex } from './assets.js';
 import { CarPhysics } from './physics.js';
 import { Race, RACES, buildRoute } from './race.js';
 import { loadSave, writeSave } from './save.js';
@@ -12,6 +13,7 @@ import { StreetLife } from './streetlife.js';
 import { damageEffects } from './cars.js';
 import { Effects } from './effects.js';
 
+const _SUN = { x: 0.43, y: 0.86, z: 0.27 };
 const $ = id => document.getElementById(id);
 
 window.addEventListener('error', e => showError(e.message + '\n' + (e.error && e.error.stack || '')));
@@ -75,7 +77,7 @@ class Game {
     s.environment = this.env; s.environmentIntensity = 0.45;
     s.fog = new THREE.Fog(0xa9c8e8, 250, 900);
     this.camera = new THREE.PerspectiveCamera(65, 1, 0.3, 2500);
-    s.add(new THREE.HemisphereLight(0xdfeeff, 0x6b6250, 1.0));
+    s.add(this.hemi = new THREE.HemisphereLight(0xdfeeff, 0x6b6250, 1.0));
     const sun = this.sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -83,6 +85,23 @@ class Game {
     sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 10; sc.far = 400;
     sun.shadow.bias = -0.0005;
     s.add(sun, sun.target);
+  }
+
+  // zdjęcie nieba (HDRI Poly Haven) jako tło + oświetlenie otoczenia; słońce zgodne ze zdjęciem
+  applySky() {
+    const t = tex('sky', { repeat: false });
+    if (!t) return;
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    const s = this.scene;
+    s.background = t;
+    s.backgroundIntensity = 1.0;
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    s.environment = pm.fromEquirectangular(t).texture; pm.dispose();
+    s.environmentIntensity = 0.75;
+    s.fog.color.set(0xaeb6c4);
+    this.sunDir = new THREE.Vector3(0.554, 0.743, 0.375).normalize();
+    this.sun.color.set(0xfff0d8); this.sun.intensity = 2.6;
+    this.hemi.intensity = 0.45;
   }
 
   setupShowroom() {
@@ -147,7 +166,8 @@ class Game {
     const text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
     const data = JSON.parse(text);
     $('loadText').textContent = 'Ładowanie modeli aut…';
-    await loadCarModels(f => { $('loadBar').style.width = (70 + f * 5) + '%'; });
+    await Promise.all([loadCarModels(), preloadAssets(f => { $('loadBar').style.width = (70 + f * 5) + '%'; })]);
+    this.applySky();
     $('loadText').textContent = 'Budowanie miasta (ulice, kamienice, parki)…';
     $('loadBar').style.width = '75%';
     await new Promise(r => setTimeout(r, 30));
@@ -519,7 +539,7 @@ class Game {
     this.audio.engine(p.rpm, inp.throttle, true, p.slip * Math.min(1, Math.abs(p.speed) / 8));
 
     this.updateCamera(dt);
-    this.sun.position.set(p.x + 80, p.y + 160, p.z + 50);
+    { const d = this.sunDir || _SUN; this.sun.position.set(p.x + d.x * 180, p.y + d.y * 180, p.z + d.z * 180); }
     this.sun.target.position.set(p.x, p.y, p.z);
     this.updateHUD(racing);
   }

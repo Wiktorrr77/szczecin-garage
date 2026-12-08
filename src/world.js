@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Terrain, computeBridges, buildBridgeMeshes, WATER_Y } from './terrain.js';
 import { buildRailways } from './railway.js';
+import { tex, IMG } from './assets.js';
 
 // Granice świata (metry, x = wschód, z = południe), środek ~ al. Niepodległości / pl. Żołnierza
 export const BOUNDS = { minX: -1480, maxX: 1420, minZ: -1830, maxZ: 1870 };
@@ -30,8 +31,10 @@ function polyArea(p) {
 
 // ---------- fasady: tekstury w wysokiej rozdzielczości (1 przęsło 3.2 m x 1 kondygnacja 3.2 m) ----------
 function facadeTex(draw, w = 256, h = 256) {
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const K = 2; // rysowanie w 256 jednostkach, płótno 2x gęstsze
+  const cv = document.createElement('canvas'); cv.width = w * K; cv.height = h * K;
   const g = cv.getContext('2d');
+  g.scale(K, K);
   draw(g, w, h);
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -41,6 +44,11 @@ function facadeTex(draw, w = 256, h = 256) {
   return t;
 }
 function plaster(g, w, h, base = 235) {
+  if (IMG.plaster) { // zdjęcie tynku, rozjaśnione (kolor nadaje barwienie wierzchołków)
+    g.drawImage(IMG.plaster, 0, 0, w, h);
+    g.fillStyle = `rgba(255,255,255,${(base - 200) / 160})`; g.fillRect(0, 0, w, h);
+    return;
+  }
   const d = g.createImageData(w, h);
   for (let i = 0; i < w * h; i++) { const v = base + (hash(i * 1.37) - 0.5) * 14; d.data.set([v, v, v * 0.985, 255], i * 4); }
   g.putImageData(d, 0, 0);
@@ -53,6 +61,14 @@ function windowPane(g, x, y, w, h, arch) {
   gr.addColorStop(0, '#8fa6bd'); gr.addColorStop(0.45, '#3e5268'); gr.addColorStop(1, '#26313d');
   g.fillStyle = gr; g.fillRect(x, y, w, h);
   if (arch) { g.beginPath(); g.arc(x + w / 2, y, w / 2, Math.PI, 0); g.fill(); }
+  if (IMG.sky) { // odbicie prawdziwego nieba w szybie
+    g.save(); g.beginPath(); g.rect(x, y, w, h); if (arch) g.arc(x + w / 2, y, w / 2, Math.PI, 0); g.clip();
+    const sw = IMG.sky.width, sh = IMG.sky.height, sx = ((x * 37 + y * 11) % 7) / 7 * sw * 0.8;
+    g.globalAlpha = 0.55; g.drawImage(IMG.sky, sx, sh * 0.22, sw * 0.12, sh * 0.3, x - 4, y - (arch ? w / 2 : 0), w + 8, h + (arch ? w / 2 : 0));
+    const dk = g.createLinearGradient(0, y, 0, y + h); dk.addColorStop(0, 'rgba(20,28,38,0.15)'); dk.addColorStop(1, 'rgba(20,28,38,0.75)');
+    g.globalAlpha = 1; g.fillStyle = dk; g.fillRect(x, y - (arch ? w / 2 : 0), w, h + (arch ? w / 2 : 0));
+    g.restore();
+  }
   g.fillStyle = '#ece8df';
   g.fillRect(x + w / 2 - 2, y - (arch ? w / 2 : 0), 4, h + (arch ? w / 2 : 0));
   g.fillRect(x, y + h * 0.32, w, 4);
@@ -89,7 +105,8 @@ const FACADE_STYLES = [
   // 3: cegła (bez barwienia wierzchołkami)
   () => facadeTex((g, w, h) => {
     g.fillStyle = '#7a3a2a'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < h; y += 8) for (let x = -((y / 8) % 2) * 12; x < w; x += 24) {
+    if (IMG.brick) { g.drawImage(IMG.brick, 0, 0, w, h / 2); g.drawImage(IMG.brick, 0, h / 2, w, h / 2); }
+    else for (let y = 0; y < h; y += 8) for (let x = -((y / 8) % 2) * 12; x < w; x += 24) {
       const r = hash(x * 3 + y * 17); g.fillStyle = `rgb(${150 + r * 40},${66 + r * 22},${48 + r * 14})`; g.fillRect(x + 1, y + 1, 22, 6);
     }
     windowPane(g, 92, 74, 72, 124, true);
@@ -363,9 +380,9 @@ export class World {
     const tp = p => { g.beginPath(); for (let i = 0; i < p.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, p[i] - BOUNDS.minX, p[i + 1] - BOUNDS.minZ); };
     g.fillStyle = '#f00'; for (const p of this.data.green) { tp(p); g.fill(); }
     g.fillStyle = '#00f'; for (const p of this.data.water) { tp(p); g.fill('evenodd'); }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
-    tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    const mtex = new THREE.CanvasTexture(cv);
+    mtex.flipY = false; mtex.colorSpace = THREE.NoColorSpace;
+    mtex.minFilter = THREE.LinearFilter; mtex.generateMipmaps = false;
     const W = W0, H = H0;
     // siatka terenu z wysokościami (co ~10 m)
     const sx = Math.ceil(W / 10), sz = Math.ceil(H / 10);
@@ -378,20 +395,20 @@ export class World {
     }
     gg.computeVertexNormals();
     const gmat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-    const grassT = grassTexture(), paveT = paveTexture(), noiseT = noiseTexture();
+    const photo = !!IMG.grass, grassT = tex('grass') || grassTexture(), paveT = tex('sidewalk') || paveTexture(), noiseT = noiseTexture();
     gmat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, {
-        maskMap: { value: tex }, grassMap: { value: grassT }, paveMap: { value: paveT }, noiseMap: { value: noiseT },
-        gOrigin: { value: new THREE.Vector2(BOUNDS.minX, BOUNDS.minZ) }, gSize: { value: new THREE.Vector2(W, H) },
+        maskMap: { value: mtex }, grassMap: { value: grassT }, paveMap: { value: paveT }, noiseMap: { value: noiseT },
+        gOrigin: { value: new THREE.Vector2(BOUNDS.minX, BOUNDS.minZ) }, gSize: { value: new THREE.Vector2(W, H) }, gScale: { value: new THREE.Vector2(photo ? 2.6 : 3.1, photo ? 2.0 : 4.0) },
       });
       sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = `varying vec3 vWPos; uniform sampler2D maskMap, grassMap, paveMap, noiseMap; uniform vec2 gOrigin, gSize;\n` + sh.fragmentShader.replace('#include <map_fragment>', `
+      sh.fragmentShader = `varying vec3 vWPos; uniform sampler2D maskMap, grassMap, paveMap, noiseMap; uniform vec2 gOrigin, gSize, gScale;\n` + sh.fragmentShader.replace('#include <map_fragment>', `
         vec2 wp = vWPos.xz;
         vec3 mk = texture2D(maskMap, (wp - gOrigin) / gSize).rgb;
         float n1 = texture2D(noiseMap, wp / 23.0).r, n2 = texture2D(noiseMap, wp / 97.0).g, n3 = texture2D(noiseMap, wp / 5.3).b;
         float gw = smoothstep(0.42, 0.58, mk.r + (n3 - 0.5) * 0.22);
-        vec3 grass = texture2D(grassMap, wp / 3.1).rgb * mix(0.78, 1.12, n1) * mix(vec3(1.0), vec3(1.08, 1.02, 0.8), n2);
-        vec3 pave = texture2D(paveMap, wp / 4.0).rgb * mix(0.88, 1.06, n1) * mix(1.0, 0.92, n2);
+        vec3 grass = mix(texture2D(grassMap, wp / gScale.x).rgb, texture2D(grassMap, wp.yx / (gScale.x * 3.7)).rgb, 0.35) * mix(0.82, 1.1, n1) * mix(vec3(1.0), vec3(1.08, 1.02, 0.8), n2);
+        vec3 pave = texture2D(paveMap, wp / gScale.y).rgb; pave *= 1.0; pave *= mix(0.88, 1.06, n1) * mix(1.0, 0.92, n2);
         vec3 col = mix(pave, grass, gw);
         col = mix(col, vec3(0.28, 0.26, 0.22), smoothstep(0.3, 0.7, mk.b) * 0.8);
         diffuseColor.rgb *= col;`);
@@ -432,7 +449,8 @@ export class World {
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
       return t;
     };
-    const asphalt = mkTex(1024, (g, n) => { // 1024 px = 8 m: kruszywo, łaty, pęknięcia
+    const photo = !!IMG.asphalt;
+    const asphalt = tex('asphalt') || mkTex(1024, (g, n) => { // 1024 px = 8 m: kruszywo, łaty, pęknięcia
       const im = g.createImageData(n, n);
       for (let i = 0; i < n * n; i++) {
         const x = i % n, y = (i / n) | 0;
@@ -457,7 +475,8 @@ export class World {
     const c = new THREE.Color();
     const markPos = [], markIdx = [];
     const swPos = [], swCol = [], swUv = [], swIdx = [];
-    const addVert = (x, y, z, color) => { pos.push(x, y, z); col.push(color.r, color.g, color.b); uv.push(x / 8, z / 8); return pos.length / 3 - 1; };
+    const US = photo ? 3.2 : 8;
+    const addVert = (x, y, z, color) => { pos.push(x, y, z); col.push(color.r, color.g, color.b); uv.push(x / US, z / US); return pos.length / 3 - 1; };
     const addMark = (ax, az, bx, bz, wdt, y, y2 = y) => {
       const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
       const mx = -dz / l * wdt / 2, mz = dx / l * wdt / 2;
@@ -467,7 +486,8 @@ export class World {
     };
     const swQuad = (pts, color) => { // 4 punkty [x,y,z]
       const k = swPos.length / 3;
-      for (const [x, y, z] of pts) { swPos.push(x, y, z); swCol.push(color.r, color.g, color.b); swUv.push(x / 4, (z + y * 4) / 4); }
+      const SU = IMG.sidewalk ? 2 : 4;
+      for (const [x, y, z] of pts) { swPos.push(x, y, z); swCol.push(color.r, color.g, color.b); swUv.push(x / SU, (z + y * 4) / SU); }
       swIdx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
     };
     const curbC = new THREE.Color(0xd2cfc8), walkC = new THREE.Color(0xffffff), curbSide = new THREE.Color(0xbcb8b0);
@@ -547,8 +567,23 @@ export class World {
     g.setIndex(idx);
     g.computeVertexNormals();
     // kolory dróg są ciemne, tekstura asfaltu ~0.6 jasności -> rozjaśnij bazę
-    for (let i = 0; i < col.length; i++) g.attributes.color.array[i] = Math.min(1, col[i] * 1.6);
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: asphalt, vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    for (let i = 0; i < col.length; i++) g.attributes.color.array[i] = Math.min(1, photo ? 0.62 + col[i] * 4 : col[i] * 1.6);
+    const rmat = new THREE.MeshStandardMaterial({ map: asphalt, normalMap: tex('asphalt_n'), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    if (photo && IMG.asphalt_cracks) {
+      // łaty spękanego asfaltu i ciemniejsze pasy kół (mniej powtarzalności)
+      const cr = tex('asphalt_cracks'), nz = noiseTexture();
+      rmat.onBeforeCompile = sh => {
+        sh.uniforms.crackMap = { value: cr }; sh.uniforms.rNoise = { value: nz };
+        sh.fragmentShader = 'uniform sampler2D crackMap, rNoise;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+          vec4 a1 = texture2D(map, vMapUv);
+          vec4 a2 = texture2D(crackMap, vMapUv * 0.31 + 0.17);
+          float nn = texture2D(rNoise, vMapUv * 0.021).r, n2 = texture2D(rNoise, vMapUv * 0.09).g;
+          vec4 sampledDiffuseColor = mix(a1, a2 * vec4(0.82, 0.82, 0.84, 1.0), smoothstep(0.5, 0.66, nn) * 0.85);
+          sampledDiffuseColor.rgb *= mix(0.86, 1.08, n2);
+          diffuseColor *= sampledDiffuseColor;`);
+      };
+    }
+    const mesh = new THREE.Mesh(g, rmat);
     mesh.receiveShadow = true;
     this.group.add(mesh);
 
@@ -558,7 +593,7 @@ export class World {
     sg.setAttribute('uv', new THREE.Float32BufferAttribute(swUv, 2));
     sg.setIndex(swIdx);
     sg.computeVertexNormals();
-    const sw = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: paveTexture(), vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    const sw = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: tex('sidewalk') || paveTexture(), normalMap: tex('sidewalk_n'), vertexColors: true, color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide }));
     sw.receiveShadow = true;
     this.group.add(sw);
 
@@ -614,6 +649,7 @@ export class World {
     const styles = FACADE_STYLES.map(() => ({ pos: [], uv: [], col: [] }));
     const shop = { pos: [], uv: [], col: [] }, trim = { pos: [], col: [] };
     const roofPos = [], roofCol = [];
+    const tiles = { pos: [], uv: [], col: [] };
     const quad = (o, a, b, cc, d, col, uv) => {
       o.pos.push(...a, ...b, ...cc, ...a, ...cc, ...d);
       if (uv) o.uv.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[1], uv[2], uv[3], uv[0], uv[3]);
@@ -698,6 +734,32 @@ export class World {
         }
         addEdge(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]);
       }
+      // dach mansardowy kryty dachówką (kamienice): pas skośny wokół obrysu + płaski środek
+      let roofY = yT, roofPoly = p;
+      const mans = h > 8 && h < 32 && area > 90 && style !== 2 && n <= 40;
+      if (mans) {
+        const d = Math.min(2.6, Math.sqrt(area) * 0.16), rise = d * 1.25, y1 = yT + 0.25;
+        const inn = [];
+        for (let i = 0; i < n; i++) {
+          const ip = (i - 1 + n) % n, inx = (i + 1) % n;
+          const en = (ax, az, bx, bz) => { const l = Math.hypot(bx - ax, bz - az) || 1; let ex = (bz - az) / l, ez = -(bx - ax) / l; if (!pin(p, (ax + bx) / 2 + ex * 0.3, (az + bz) / 2 + ez * 0.3)) { ex = -ex; ez = -ez; } return [ex, ez]; };
+          const [ax, az] = en(p[ip * 2], p[ip * 2 + 1], p[i * 2], p[i * 2 + 1]), [bx, bz] = en(p[i * 2], p[i * 2 + 1], p[inx * 2], p[inx * 2 + 1]);
+          let mx = ax + bx, mz = az + bz; const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
+          const cosH = Math.max(0.5, mx * ax + mz * az);
+          inn.push(p[i * 2] + mx * d / cosH, p[i * 2 + 1] + mz * d / cosH);
+        }
+        const tcol = hash(bi * 2.7) < 0.7 ? new THREE.Color(0xffffff) : new THREE.Color(0x6a6260);
+        let accR = 0;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          const ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1];
+          const len = Math.hypot(bx - ax, bz - az), sl = Math.hypot(d, rise);
+          const sh = 0.8 + 0.2 * Math.abs(Math.sin(Math.atan2(bz - az, bx - ax)));
+          quad(tiles, [ax, y1, az], [bx, y1, bz], [inn[j * 2], y1 + rise, inn[j * 2 + 1]], [inn[i * 2], y1 + rise, inn[i * 2 + 1]], tcol.clone().multiplyScalar(sh), [accR / 2.5, 0, (accR + len) / 2.5, sl / 2.5]);
+          accR += len;
+        }
+        roofY = y1 + rise; roofPoly = inn;
+      }
       // kominy na dachach kamienic
       if (h > 8 && h < 30 && area > 60) {
         let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9;
@@ -705,7 +767,7 @@ export class World {
         for (let k = 0; k < 3; k++) {
           const kx = (mnx + mxx) / 2 + (hash(bi * 3 + k) - 0.5) * 0.8 * (mxx - mnx), kz = (mnz + mxz) / 2 + (hash(bi * 5 + k) - 0.5) * 0.8 * (mxz - mnz);
           if (!pin(p, kx, kz)) continue;
-          const cw = 0.35, ch = 1.6, kc = new THREE.Color(0x8a4f3c);
+          const cw = 0.35, ch = 1.6 + (roofY - yT), kc = new THREE.Color(0x8a4f3c);
           for (const [ax, az, bx2, bz2] of [[-cw, -cw, cw, -cw], [cw, -cw, cw, cw], [cw, cw, -cw, cw], [-cw, cw, -cw, -cw]])
             quad(trim, [kx + ax, yT, kz + az], [kx + bx2, yT, kz + bz2], [kx + bx2, yT + ch, kz + bz2], [kx + ax, yT + ch, kz + az], kc);
           quad(trim, [kx - cw, yT + ch, kz - cw], [kx + cw, yT + ch, kz - cw], [kx + cw, yT + ch, kz + cw], [kx - cw, yT + ch, kz + cw], new THREE.Color(0x3a3a3a));
@@ -713,12 +775,12 @@ export class World {
       }
       // dach
       const contour = [];
-      for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(p[i * 2], p[i * 2 + 1]));
+      for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(roofPoly[i * 2], roofPoly[i * 2 + 1]));
       const tris = THREE.ShapeUtils.triangulateShape(contour, []);
       for (const t of tris) {
         // kolejność tak, by normalna była w górę
         const [a, b, d] = THREE.ShapeUtils.isClockWise(contour) ? [t[0], t[1], t[2]] : [t[0], t[2], t[1]];
-        for (const k of [a, b, d]) { roofPos.push(contour[k].x, yT, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
+        for (const k of [a, b, d]) { roofPos.push(contour[k].x, roofY, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
       }
     }
     const mkMesh = (o, map) => {
@@ -736,6 +798,8 @@ export class World {
     const st = shopTexture(); st.wrapT = THREE.ClampToEdgeWrapping;
     mkMesh(shop, st);
     mkMesh(trim, null);
+    const rt = tex('roof');
+    if (rt) mkMesh(tiles, rt); else { tiles.uv = null; mkMesh(tiles, null); }
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(roofPos, 3));
     rg.setAttribute('color', new THREE.Float32BufferAttribute(roofCol, 3));
