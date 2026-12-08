@@ -1,16 +1,5 @@
 [
  {
-  "id": "polonez",
-  "uid": "4d70cd1994594aef83d466df08efc799",
-  "name": "Polonez Caro 3D model MY POLISH CAR",
-  "author": "bamber z prl",
-  "profile": "https://sketchfab.com/bamber.z.prl.2_jp_13_2_7.",
-  "license": "CC Attribution",
-  "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
-  "url": "https://sketchfab.com/3d-models/polonez-caro-3d-model-my-polish-car-4d70cd1994594aef83d466df08efc799",
-  "kb": 679
- },
- {
   "id": "golf",
   "uid": "4389c32f54964b5ab01aa8462419b6c1",
   "name": "vw golf 5 gti",
@@ -53,5 +42,16 @@
   "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
   "url": "https://sketchfab.com/3d-models/2005-ford-mustang-gt-26b6b60cf2804370ac3c64424242dc1f",
   "kb": 2169
+ },
+ {
+  "id": "polonez",
+  "uid": "ff3fecdbd70149508eb778954e5003ee",
+  "name": "FSO Polonez Atu 1996-1997",
+  "author": "Merc_TV",
+  "profile": "https://sketchfab.com/szymonpasterczyk",
+  "license": "CC Attribution",
+  "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+  "url": "https://sketchfab.com/3d-models/fso-polonez-atu-1996-1997-ff3fecdbd70149508eb778954e5003ee",
+  "kb": 1735
  }
 ]
