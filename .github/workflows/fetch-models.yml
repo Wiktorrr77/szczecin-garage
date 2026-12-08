@@ -1,5 +1,11 @@
 name: Fetch car models
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Tylko te auta (np. polonez,golf)'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -12,6 +18,7 @@ jobs:
       - run: node scripts/fetch-models.mjs
         env:
           SKETCHFAB_TOKEN: ${{ secrets.SKETCHFAB_TOKEN }}
+          ONLY: ${{ inputs.only }}
       - name: Commit models
         run: |
           git config user.name "github-actions[bot]"

@@ -7,8 +7,11 @@ if (!TOKEN) { console.error('Brak SKETCHFAB_TOKEN'); process.exit(1); }
 const PICKS = JSON.parse(fs.readFileSync('scripts/model-picks.json', 'utf8'));
 fs.mkdirSync('models', { recursive: true });
 fs.mkdirSync('/tmp/m', { recursive: true });
-const credits = [];
+const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
+let credits = fs.existsSync('models/credits.json') ? JSON.parse(fs.readFileSync('models/credits.json', 'utf8')) : [];
 for (const [id, uids] of Object.entries(PICKS)) {
+  if (ONLY.length && !ONLY.includes(id)) continue;
+  credits = credits.filter(c => c.id !== id);
   let ok = false;
   for (const uid of uids) {
     try {
