@@ -6,7 +6,7 @@ Mapa (ulice, kamienice, parki, Odra) jest generowana z danych **OpenStreetMap**.
 ▶ **Zagraj:** https://wiktorrr77.github.io/szczecin-garage/
 
 ## Co jest w grze
-- **5 aut na start w salonie:** FSO Polonez Caro, VW Golf GTI, BMW E46 330Ci, Subaru Impreza WRX STI, Ford Mustang GT (własne modele low-poly, bez logo).
+- **5 aut na start w salonie:** FSO Polonez Atu, VW Golf V GTI, BMW M3 Coupe (E46), Subaru Impreza WRX STI, Ford Mustang GT. Prawdziwe modele 3D ze Sketchfab (CC BY) z oryginalnymi znaczkami, fabrycznymi felgami (skręcają i się kręcą) i zmiennym lakierem.
 - **Garaż:** lakier (kolory + wykończenie: połysk, metalik, mat, chrom), felgi (5 wzorów + kolor), spoilery, przyciemniane szyby, obniżenie, neony, naklejki (pasy, numer startowy, płomienie, biało-czerwone, szachownica, własny napis).
 - **Tuning wpływający na jazdę:** silnik, opony, zawieszenie, hamulce, odchudzanie (po 3 poziomy).
 - **Wiele zapisanych aut:** każde auto ma osobną konfigurację, zapis w `localStorage` przeglądarki.
@@ -49,7 +49,8 @@ python3 -m http.server 8000
 src/main.js      pętla gry, kamera, HUD, stany
 src/world.js     budowa miasta z danych OSM, kolizje, graf ulic
 src/physics.js   model jazdy (przyczepność, napędy FWD/RWD/AWD, drift)
-src/carModel.js  proceduralne modele aut + części wizualne
+src/carModel.js  wczytywanie modeli aut (glTF) + części z tuningu; proceduralne auta dla ruchu ulicznego
+models/          modele aut .glb (pobierane Akcją "Fetch car models" z tokenem SKETCHFAB_TOKEN) + credits.json
 src/cars.js      katalog aut, części, ceny i osiągi
 src/race.js      trasy wyścigów (Dijkstra po grafie ulic), checkpointy, AI
 src/ui.js        menu, garaż, salon, lista wyścigów
@@ -65,4 +66,10 @@ src/railway.js   tory, perony, wiaty, dworzec Szczecin Główny, pociąg
 ## Licencje
 - Dane mapy © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licencja ODbL.
 - three.js – licencja MIT (`vendor/three-LICENSE`).
+- Modele aut 3D (Sketchfab):
+  - [FSO Polonez Atu 1996-1997](https://sketchfab.com/3d-models/fso-polonez-atu-1996-1997-ff3fecdbd70149508eb778954e5003ee) – autor: [Merc_TV](https://sketchfab.com/szymonpasterczyk), licencja [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Zmiany: skalowanie, kompresja, podmiana materiałów lakieru i szyb.
+  - [vw golf 5 gti](https://sketchfab.com/3d-models/vw-golf-5-gti-4389c32f54964b5ab01aa8462419b6c1) – autor: [Preview2SEbIT69](https://sketchfab.com/Preview2SEBIT69), licencja [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Zmiany: skalowanie, kompresja, podmiana materiałów lakieru i szyb.
+  - [BMW M3 Coupe (E46)](https://sketchfab.com/3d-models/bmw-m3-coupe-e46-f5f00aecf89845709d02be03a8007752) – autor: [Mona x Supercars](https://sketchfab.com/Car2022), licencja [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Zmiany: skalowanie, kompresja, podmiana materiałów lakieru i szyb.
+  - [2006 Subaru Impreza WRX STI](https://sketchfab.com/3d-models/2006-subaru-impreza-wrx-sti-d2a7a11fec074476a797fec81ac4b0e8) – autor: [iammoney45](https://sketchfab.com/iammoney45), licencja [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Zmiany: skalowanie, kompresja, podmiana materiałów lakieru i szyb.
+  - [2005 Ford Mustang GT](https://sketchfab.com/3d-models/2005-ford-mustang-gt-26b6b60cf2804370ac3c64424242dc1f) – autor: [Ricy](https://sketchfab.com/ngon_3d), licencja [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Zmiany: skalowanie, kompresja, podmiana materiałów lakieru i szyb.
 - Nazwy modeli aut są użyte wyłącznie opisowo; gra nie jest powiązana z producentami.

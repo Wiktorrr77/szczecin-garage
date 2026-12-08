@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { World, BOUNDS } from './world.js';
-import { buildCar, disposeCar } from './carModel.js';
+import { buildCar, disposeCar, loadCarModels } from './carModel.js';
 import { CarPhysics } from './physics.js';
 import { Race, RACES, buildRoute } from './race.js';
 import { loadSave, writeSave } from './save.js';
@@ -146,6 +146,8 @@ class Game {
     }
     const text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
     const data = JSON.parse(text);
+    $('loadText').textContent = 'Ładowanie modeli aut…';
+    await loadCarModels(f => { $('loadBar').style.width = (70 + f * 5) + '%'; });
     $('loadText').textContent = 'Budowanie miasta (ulice, kamienice, parki)…';
     $('loadBar').style.width = '75%';
     await new Promise(r => setTimeout(r, 30));

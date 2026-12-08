@@ -25,7 +25,7 @@ export class CarPhysics {
     this.s = stats(car);
     const spec = CARS[car.model];
     this.len = spec.len; this.wid = spec.wid; this.wheelR = spec.wheelR;
-    this.L = spec.len * 0.62;
+    this.L = spec.wb || spec.len * 0.62;
     // rozkład masy: przednionapędowe cięższe z przodu
     const front = spec.drive === 'FWD' ? 0.6 : spec.drive === 'AWD' ? 0.56 : 0.52;
     this.a = this.L * (1 - front); this.b = this.L * front; // odległość środka masy od osi przód/tył

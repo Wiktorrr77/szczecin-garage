@@ -1,9 +1,9 @@
 // Katalog aut, części i obliczanie osiągów.
-// Nazwy modeli są prawdziwe, ale modele 3D są własne, uproszczone (low-poly), bez logo.
+// Modele 3D aut: Sketchfab (CC BY), autorzy w models/credits.json i w grze (O grze).
 
 export const CARS = {
   polonez: {
-    name: 'FSO Polonez Caro', short: 'Polonez', year: 1993, price: 3500,
+    name: 'FSO Polonez Atu', short: 'Polonez', year: 1996, price: 3500,
     body: 'liftback', len: 4.32, wid: 1.72, hgt: 1.38, wheelR: 0.31,
     power: 64, mass: 1150, grip: 0.92, drive: 'RWD', color: '#b8a77a',
     desc: 'Legenda polskich dróg. Tani, ciężki w prowadzeniu, ale z charakterem.',
@@ -15,19 +15,19 @@ export const CARS = {
     desc: 'Hot hatch do miasta. Zwinny i przewidywalny, idealny na ciasne uliczki.',
   },
   e46: {
-    name: 'BMW Seria 3 (E46) 330Ci', short: 'BMW E46', year: 2003, price: 22000,
+    name: 'BMW M3 Coupe (E46)', short: 'BMW E46', year: 2003, price: 22000,
     body: 'coupe', len: 4.49, wid: 1.76, hgt: 1.37, wheelR: 0.33,
     power: 170, mass: 1430, grip: 1.02, drive: 'RWD', color: '#1d3f7a',
     desc: 'Tylny napęd i rzędowa szóstka. Lubi wchodzić bokiem w zakręty.',
   },
   impreza: {
-    name: 'Subaru Impreza WRX STI', short: 'Impreza STI', year: 2004, price: 34000,
+    name: 'Subaru Impreza WRX STI', short: 'Impreza STI', year: 2006, price: 34000,
     body: 'sedan', len: 4.42, wid: 1.74, hgt: 1.43, wheelR: 0.33,
     power: 195, mass: 1420, grip: 1.12, drive: 'AWD', color: '#1f4fbf', scoop: true, defaultSpoiler: 'wing',
     desc: 'Rajdowe DNA i napęd na cztery koła. Trzyma się drogi jak przyklejone.',
   },
   mustang: {
-    name: 'Ford Mustang GT', short: 'Mustang GT', year: 2008, price: 46000,
+    name: 'Ford Mustang GT', short: 'Mustang GT', year: 2005, price: 46000,
     body: 'muscle', len: 4.77, wid: 1.88, hgt: 1.39, wheelR: 0.34,
     power: 224, mass: 1590, grip: 0.98, drive: 'RWD', color: '#f2a20c',
     desc: 'Amerykańskie V8. Brutalna moc na prostych, trzeba uważać w zakrętach.',
@@ -45,7 +45,7 @@ export const FINISHES = [
   { id: 'chrome', name: 'Chrom', price: 2500 },
 ];
 export const RIMS = [
-  { id: 'steel', name: 'Stalówki', price: 0 },
+  { id: 'steel', name: 'Fabryczne', price: 0 },
   { id: 'five', name: '5 ramion', price: 600 },
   { id: 'multi', name: 'Wieloramienne', price: 900 },
   { id: 'dish', name: 'Deep dish', price: 1200 },

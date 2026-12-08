@@ -174,7 +174,7 @@ export class Race {
       const model = AI_MODELS[(i + this.def.id.length) % AI_MODELS.length];
       const car = newCar(model, 'ai' + i);
       car.paint = AI_COLORS[(i * 2 + this.def.reward) % AI_COLORS.length];
-      car.rim = ['five', 'multi', 'dish', 'turbine'][i % 4];
+      car.rim = ['steel', 'five', 'steel', 'multi'][(i + this.def.reward) % 4];
       car.decal = 'number'; car.number = i + 2;
       car.spoiler = i === 1 ? 'wing' : car.spoiler;
       const mesh = buildCar(car);

@@ -241,9 +241,40 @@ function buildWheel(car, r, tw, xs, front) {
   return { pivot, spin };
 }
 
+
+function addSpoiler(inner, car, deckX, deckY, W, paint) {
+  if (car.spoiler === 'lip') {
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, W * 0.84), paint);
+    lip.position.set(deckX - 0.04, deckY + 0.02, 0); lip.rotation.z = 0.25; inner.add(lip);
+  } else if (car.spoiler === 'wing' || car.spoiler === 'gt') {
+    const gt = car.spoiler === 'gt';
+    const hgt = gt ? 0.3 : 0.17;
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(gt ? 0.32 : 0.24, 0.035, W * (gt ? 0.98 : 0.86)), gt ? trimMat : paint);
+    plank.position.set(deckX + 0.04, deckY + hgt, 0); plank.rotation.z = 0.12; inner.add(plank);
+    for (const z of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, hgt, 0.03), gt ? trimMat : paint);
+      post.position.set(deckX + 0.06, deckY + hgt / 2, z * W * 0.3); inner.add(post);
+      if (gt) {
+        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.17, 0.015), trimMat);
+        ep.position.set(deckX + 0.04, deckY + hgt + 0.02, z * W * 0.49); inner.add(ep);
+      }
+    }
+  }
+}
+function addSideDecals(inner, car, L, x, y, hw, len = L * 0.5) {
+  for (const side of [-1, 1]) {
+    const tex = decalTexture(car, side);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(len, len * 0.25), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.position.set(x, y, side * hw);
+    if (side < 0) m.rotation.y = Math.PI;
+    inner.add(m);
+  }
+}
+
 // ---------- karoseria ----------
 export function buildCar(car) {
   LOD = !!car.lod;
+  if (!LOD && TEMPLATES[car.model]) return buildRealCar(car, TEMPLATES[car.model]);
   const spec = CARS[car.model];
   const prof = PROFILES[spec.body];
   const L = spec.len, W = spec.wid, H = spec.hgt;
@@ -527,23 +558,7 @@ export function buildCar(car) {
   // --- spoiler ---
   const spoilerStart = inner.children.length;
   const deckX = prof.deck * L, deckY = spec.body === 'hatch' ? roofAt(xr0 + 0.12) + 0.01 : topAt(deckX) + 0.03;
-  if (car.spoiler === 'lip') {
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, W * 0.84), paint);
-    lip.position.set(deckX - 0.04, deckY + 0.02, 0); lip.rotation.z = 0.25; inner.add(lip);
-  } else if (car.spoiler === 'wing' || car.spoiler === 'gt') {
-    const gt = car.spoiler === 'gt';
-    const hgt = gt ? 0.3 : 0.17;
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(gt ? 0.32 : 0.24, 0.035, W * (gt ? 0.98 : 0.86)), gt ? trimMat : paint);
-    plank.position.set(deckX + 0.04, deckY + hgt, 0); plank.rotation.z = 0.12; inner.add(plank);
-    for (const z of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, hgt, 0.03), gt ? trimMat : paint);
-      post.position.set(deckX + 0.06, deckY + hgt / 2, z * W * 0.3); inner.add(post);
-      if (gt) {
-        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.17, 0.015), trimMat);
-        ep.position.set(deckX + 0.04, deckY + hgt + 0.02, z * W * 0.49); inner.add(ep);
-      }
-    }
-  }
+  addSpoiler(inner, car, deckX, deckY, W, paint);
   for (let i = spoilerStart; i < inner.children.length; i++) inner.children[i].userData.part = 'spoiler';
 
   // --- naklejki ---
@@ -567,13 +582,7 @@ export function buildCar(car) {
         s.position.set(x, y, z * W); s.rotation.z = rot; inner.add(s);
       }
     }
-    for (const side of [-1, 1]) {
-      const tex = decalTexture(car, side);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.5, L * 0.125), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-      m.position.set(-L * 0.02, (ybF + yFront) / 2 + 0.04, side * (W / 2 + 0.012));
-      if (side < 0) m.rotation.y = Math.PI;
-      inner.add(m);
-    }
+    addSideDecals(inner, car, L, -L * 0.02, (ybF + yFront) / 2 + 0.04, W / 2 + 0.012);
   }
 
   // --- neon ---
@@ -601,9 +610,9 @@ export function buildCar(car) {
 
 export function disposeCar(obj) {
   obj.traverse(o => {
-    if (o.geometry) o.geometry.dispose();
-    if (o.material && o.material.map) o.material.map.dispose();
-    if (o.material && !SHARED.includes(o.material)) o.material.dispose();
+    if (o.geometry && !TPL_RES.has(o.geometry)) o.geometry.dispose();
+    if (o.material && o.material.map && !TPL_RES.has(o.material.map)) o.material.map.dispose();
+    if (o.material && !SHARED.includes(o.material) && !TPL_RES.has(o.material)) o.material.dispose();
   });
 }
 
@@ -677,4 +686,318 @@ export function applyDamage(root, car) {
       if (part === 'spoiler' && dmg.rear >= 85) o.visible = false;
     });
   }
+}
+
+// ======================================================================
+// Prawdziwe modele 3D (Sketchfab, CC BY) – wczytywane raz, potem klonowane
+// ======================================================================
+const tag = (o) => `${o.material && o.material.name}|${o.name}`;
+const MODEL_CFG = {
+  polonez: {
+    front: 1, drop: /vlg_far/, noPaintMap: true,
+    paint: o => /^(meshcaroautu-material|primary-material|caroatushuts-material|vehicle_generic_smallspecmap)/.test(o.name),
+    glass: o => /^glass-material|caroatuglasswindows/.test(o.name),
+    light: o => /caroatulights/.test(o.name),
+    keep: o => /^(vehicle_generic_detail2|chassis-material|grill-material)/.test(o.name) || /chassis|grill/.test(o.material.name),
+    // model nie ma kół: pozycje (m) po przeskalowaniu, przód = +z
+    wheels: { zf: 1.24, zr: -1.33, x: 0.71, r: 0.30, w: 0.19, ground: 0.115 },
+  },
+  golf: {
+    front: -1, paint: o => o.material.name === 'Nuovo.6', glass: o => o.material.name === 'Nuovo.5',
+    tire: o => o.material.name === 'Nuovo', tail: o => o.material.name === 'Nuovo.9',
+  },
+  e46: {
+    front: -1, paint: o => o.material.name === 'M305', glass: o => o.material.name === 'vidrios',
+    tire: o => o.material.name === 'llanta',
+  },
+  impreza: {
+    front: 1, stockWing: true, paint: o => o.material.name === 'CarPaint', glass: o => /^(Glass|BlackGlass)$/.test(o.material.name),
+    tire: o => o.material.name === 'Tire', tail: o => o.material.name === 'Taillight',
+  },
+  mustang: {
+    front: 1, paint: o => o.material.name === 'Carpaint_Flakes_Ruby', glass: o => /^(Glass_Clear|Material_300)$/.test(o.material.name),
+    tire: o => /^rubbr/.test(o.material.name), tail: o => /^(redglass|reddrk)$/.test(o.material.name),
+  },
+};
+const TEMPLATES = {};
+const TPL_RES = new WeakSet(); // zasoby szablonów (nie zwalniać przy disposeCar)
+
+function bake(o, M) {
+  const g = o.geometry, idx = g.index, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  const n = idx ? idx.count : pos.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2);
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(M);
+  const flip = M.determinant() < 0;
+  for (let i = 0; i < n; i++) {
+    let j = i;
+    if (flip) { const t = i % 3; j = t === 1 ? i + 1 : t === 2 ? i - 1 : i; }
+    const k = idx ? idx.getX(i) : i;
+    v.fromBufferAttribute(pos, k).applyMatrix4(M); P[j * 3] = v.x; P[j * 3 + 1] = v.y; P[j * 3 + 2] = v.z;
+    if (nor) { v.fromBufferAttribute(nor, k).applyMatrix3(nm).normalize(); N[j * 3] = v.x; N[j * 3 + 1] = v.y; N[j * 3 + 2] = v.z; }
+    if (uv) { U[j * 2] = uv.getX(k); U[j * 2 + 1] = uv.getY(k); }
+  }
+  // dwustronne materiały: normalne zgodne z kierunkiem trójkąta (oświetlenie od strony widza)
+  if (nor && o.material.side === THREE.DoubleSide) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < n; i += 3) {
+      a.fromArray(P, i * 3); b.fromArray(P, i * 3 + 3); c.fromArray(P, i * 3 + 6);
+      b.sub(a); c.sub(a); b.cross(c);
+      for (let q = 0; q < 3; q++) {
+        const o3 = (i + q) * 3;
+        if (N[o3] * b.x + N[o3 + 1] * b.y + N[o3 + 2] * b.z < 0) { N[o3] = -N[o3]; N[o3 + 1] = -N[o3 + 1]; N[o3 + 2] = -N[o3 + 2]; }
+      }
+    }
+  }
+  return { P, N, U, hasN: !!nor };
+}
+
+function convertMaterial(m, kind) {
+  if (kind === 'glass') {
+    const g = new THREE.MeshPhysicalMaterial({ color: 0x1b2328, metalness: 0.1, roughness: 0.03, clearcoat: 1, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false });
+    g.userData.glass = true; return g;
+  }
+  if (m.transmission > 0 || kind === 'tail') {
+    const red = kind === 'tail' || (m.color && m.color.r > 0.6 && m.color.g < 0.4);
+    const out = new THREE.MeshStandardMaterial({
+      color: red ? 0xb00000 : m.color, map: m.map || null, metalness: 0.3, roughness: 0.1,
+      emissive: red ? 0xff1010 : 0x000000, emissiveIntensity: red ? 0.35 : 0,
+      transparent: !red, opacity: red ? 1 : 0.55, depthWrite: red,
+    });
+    out.name = m.name; return out;
+  }
+  if (m.transparent && m.opacity > 0.95 && !m.map) m.transparent = false;
+  return m;
+}
+
+async function loadTemplate(id, loader) {
+  const cfg = MODEL_CFG[id], spec = CARS[id];
+  const gltf = await loader.loadAsync(`./models/${id}.glb`);
+  const scene = gltf.scene; scene.updateMatrixWorld(true);
+  const rot = new THREE.Matrix4().makeRotationY(cfg.front < 0 ? Math.PI : 0);
+  const items = [];
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    if (Array.isArray(o.material)) o.material = o.material[0];
+    if (cfg.drop && cfg.drop.test(tag(o))) return;
+    let kind = cfg.paint(o) ? 'paint' : cfg.glass(o) ? 'glass' : cfg.tire && cfg.tire(o) ? 'tire' : cfg.tail && cfg.tail(o) ? 'tail' : cfg.light && cfg.light(o) ? 'light' : 'other';
+    items.push({ o, kind, ...bake(o, new THREE.Matrix4().multiplyMatrices(rot, o.matrixWorld)) });
+  });
+  // skala do długości auta
+  const box = new THREE.Box3();
+  for (const it of items) for (let i = 0; i < it.P.length; i += 3) box.expandByPoint(new THREE.Vector3(it.P[i], it.P[i + 1], it.P[i + 2]));
+  const s = spec.len / (box.max.z - box.min.z);
+  const cx = (box.min.x + box.max.x) / 2;
+  for (const it of items) for (let i = 0; i < it.P.length; i += 3) { it.P[i] = (it.P[i] - cx) * s; it.P[i + 1] *= s; it.P[i + 2] *= s; }
+  box.min.multiplyScalar(s); box.max.multiplyScalar(s);
+  // koła: trójkąty opon dzielone na 4 narożniki
+  const corners = [];
+  if (cfg.wheels) {
+    const w = cfg.wheels, gy = box.min.y - w.ground;
+    for (const [zc, front] of [[w.zf, true], [w.zr, false]]) for (const xs of [1, -1])
+      corners.push({ c: new THREE.Vector3(xs * w.x, gy + w.r, zc), r: w.r, w: w.w, xs, front, synth: true });
+  } else {
+    const cb = {};
+    let zmid = 0, zn = 0;
+    for (const it of items) if (it.kind === 'tire') for (let i = 0; i < it.P.length; i += 3) { zmid += it.P[i + 2]; zn++; }
+    zmid /= Math.max(1, zn);
+    for (const it of items) if (it.kind === 'tire') for (let i = 0; i < it.P.length; i += 3) {
+      const key = (it.P[i] > 0 ? 'L' : 'R') + (it.P[i + 2] > zmid ? 'F' : 'B');
+      (cb[key] || (cb[key] = new THREE.Box3())).expandByPoint(new THREE.Vector3(it.P[i], it.P[i + 1], it.P[i + 2]));
+    }
+    for (const [key, b] of Object.entries(cb)) {
+      const c = b.getCenter(new THREE.Vector3());
+      corners.push({ c, r: Math.max(b.max.y - b.min.y, b.max.z - b.min.z) / 2, w: b.max.x - b.min.x, xs: key[0] === 'L' ? 1 : -1, front: key[1] === 'F' });
+    }
+  }
+  const groundY = cfg.wheels ? corners[0].c.y - corners[0].r : Math.min(...corners.map(k => k.c.y - k.r));
+  const zF = corners.filter(k => k.front).reduce((a, k) => a + k.c.z, 0) / 2, zR = corners.filter(k => !k.front).reduce((a, k) => a + k.c.z, 0) / 2;
+  const oz = (zF + zR) / 2;
+  for (const it of items) for (let i = 0; i < it.P.length; i += 3) { it.P[i + 1] -= groundY; it.P[i + 2] -= oz; }
+  for (const k of corners) { k.c.y -= groundY; k.c.z -= oz; k.parts = new Map(); }
+  box.min.y -= groundY; box.max.y -= groundY; box.min.z -= oz; box.max.z -= oz;
+  // podział trójkątów: nadwozie (wg materiału) / koła (narożnik + materiał)
+  const body = new Map();
+  const push = (map, mat, kind, it, i) => {
+    let b = map.get(mat); if (!b) map.set(mat, b = { kind, P: [], N: [], U: [], hasN: true, src: it.o.material.name });
+    for (let q = 0; q < 3; q++) {
+      b.P.push(it.P[(i + q) * 3], it.P[(i + q) * 3 + 1], it.P[(i + q) * 3 + 2]);
+      b.N.push(it.N[(i + q) * 3], it.N[(i + q) * 3 + 1], it.N[(i + q) * 3 + 2]);
+      b.U.push(it.U[(i + q) * 2], it.U[(i + q) * 2 + 1]);
+    }
+    if (!it.hasN) b.hasN = false;
+  };
+  const inWheel = (it, i) => {
+    if (it.kind === 'paint' || it.kind === 'glass') return null;
+    for (const k of corners) {
+      if (k.synth) return null;
+      let ok = true;
+      for (let q = 0; q < 3 && ok; q++) {
+        const x = it.P[(i + q) * 3], y = it.P[(i + q) * 3 + 1], z = it.P[(i + q) * 3 + 2];
+        if (Math.abs(x - k.c.x) > k.w * 0.75 || Math.hypot(y - k.c.y, z - k.c.z) > k.r * 1.01) ok = false;
+      }
+      if (ok) return k;
+    }
+    return null;
+  };
+  const matCache = new Map();
+  const matOf = (it) => {
+    const key = it.o.material.uuid + it.kind + (id === 'polonez' ? it.o.name.replace(/-material.*/, '') : '');
+    if (!matCache.has(key)) {
+      let m = it.o.material;
+      if (it.kind === 'glass' || it.kind === 'tail') m = convertMaterial(m, it.kind);
+      else if (it.kind === 'light') m = lightMat;
+      else if (id === 'polonez' && it.kind === 'other' && !MODEL_CFG.polonez.keep(it.o)) {
+        // model bez sensownych kolorów – wnętrze, zderzaki i detale w ciemnych odcieniach
+        m = /futro|siedzenia|intercaro/.test(it.o.name) ? new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.9, side: THREE.DoubleSide })
+          : /^z[123]-|meshcaroautu2|smallspecmap/.test(it.o.name) ? new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.6, side: THREE.DoubleSide })
+          : new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.7, side: THREE.DoubleSide });
+        m.name = it.o.name.replace(/-material.*/, '');
+      } else m = convertMaterial(m, it.kind);
+      matCache.set(key, m);
+    }
+    return matCache.get(key);
+  };
+  for (const it of items) {
+    const mat = matOf(it);
+    for (let i = 0; i < it.P.length / 3; i += 3) {
+      const k = it.kind === 'paint' || it.kind === 'glass' ? null : inWheel(it, i);
+      if (k) {
+        // współrzędne względem środka koła
+        const tmp = { ...it, P: it.P.slice(i * 3, i * 3 + 9), N: it.N.slice(i * 3, i * 3 + 9), U: it.U.slice(i * 2, i * 2 + 6) };
+        for (let q = 0; q < 3; q++) { tmp.P[q * 3] -= k.c.x; tmp.P[q * 3 + 1] -= k.c.y; tmp.P[q * 3 + 2] -= k.c.z; }
+        push(k.parts, mat, it.kind, tmp, 0);
+      } else push(body, it.kind === 'light' && it.P[i * 3 + 2] < 0 ? tailMat : mat, it.kind, it, i);
+    }
+  }
+  const mkGeo = (b) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.P, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.U, 2));
+    if (b.hasN) g.setAttribute('normal', new THREE.Float32BufferAttribute(b.N, 3)); else g.computeVertexNormals();
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    TPL_RES.add(g);
+    return g;
+  };
+  const parts = [...body].map(([mat, b]) => ({ geo: mkGeo(b), mat, kind: b.kind, src: b.src }));
+  for (const k of corners) k.meshes = [...k.parts].map(([mat, b]) => ({ geo: mkGeo(b), mat })), delete k.parts;
+  for (const p of parts) { TPL_RES.add(p.mat); for (const t of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) if (p.mat[t]) TPL_RES.add(p.mat[t]); }
+  for (const k of corners) for (const p of k.meshes) { TPL_RES.add(p.mat); if (p.mat.map) TPL_RES.add(p.mat.map); }
+  // profil górnej powierzchni (do pasów i spoilera) i boku (do naklejek)
+  const probe = new THREE.Group();
+  for (const p of parts) if (p.kind !== 'tire') { const m = new THREE.Mesh(p.geo, p.mat); m.userData.kind = p.kind; probe.add(m); }
+  probe.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const down = new THREE.Vector3(0, -1, 0);
+  const W = box.max.x - box.min.x, H = box.max.y;
+  const top = [];
+  for (let z = box.min.z + 0.02; z < box.max.z; z += 0.06) {
+    ray.set(new THREE.Vector3(W * 0.13, H + 1, z), down);
+    const h = ray.intersectObject(probe, true)[0];
+    top.push({ z, y: h ? h.point.y : 0, glass: h ? h.object.userData.kind === 'glass' : false });
+  }
+  const side = (z, y) => { ray.set(new THREE.Vector3(W, y, z), new THREE.Vector3(-1, 0, 0)); const h = ray.intersectObject(probe, true)[0]; return h ? h.point.x : 0; };
+  const roofY = Math.max(...top.map(t => t.y));
+  const sideY = H * 0.4;
+  let sideX = 0; for (let z = -spec.len * 0.25; z <= spec.len * 0.2; z += 0.2) sideX = Math.max(sideX, side(z, sideY));
+  probe.clear();
+  // spoiler: koniec dachu (hatchback) albo klapa bagażnika
+  let deck;
+  if (spec.body === 'hatch') { const r = top.filter(t => t.y > roofY * 0.93); deck = r[0]; }
+  else {
+    // klapa bagażnika: najniższy punkt tuż za szybą (ignoruje fabryczny spoiler)
+    const r = top.filter(t => t.z > box.min.z + 0.08 && t.z < box.min.z + 0.5 && !t.glass);
+    deck = { z: box.min.z + 0.22, y: Math.min(...r.map(t => t.y)) };
+  }
+  const wheelR = corners.reduce((a, k) => a + k.r, 0) / corners.length;
+  TEMPLATES[id] = { parts, corners, box, W, H, top, roofY, sideX, sideY, deckZ: deck.z, deckY: deck.y, wheelR, wb: zF - zR, tireW: corners[0].w };
+  spec.wb = zF - zR; spec.wheelR = wheelR;
+}
+
+export async function loadCarModels(onProgress) {
+  let GLTFLoader;
+  try { ({ GLTFLoader } = await import('../vendor/addons/loaders/GLTFLoader.js')); } catch (e) { console.warn('GLTFLoader', e); return; }
+  const loader = new GLTFLoader();
+  let done = 0;
+  const ids = Object.keys(MODEL_CFG);
+  await Promise.all(ids.map(id => loadTemplate(id, loader)
+    .catch(e => console.warn('model', id, e))
+    .finally(() => onProgress && onProgress(++done / ids.length))));
+}
+
+function realPaint(car, orig) {
+  const finish = car.finish || 'gloss';
+  const p = { gloss: [0.2, 0.32, 1], metal: [0.7, 0.32, 1], matte: [0.0, 0.8, 0], chrome: [1.0, 0.06, 0.5] }[finish];
+  const m = new THREE.MeshPhysicalMaterial({ color: car.paint, metalness: p[0], roughness: p[1], clearcoat: p[2], clearcoatRoughness: 0.06 });
+  if (orig && orig.map && !(MODEL_CFG[car.model] || {}).noPaintMap) m.map = orig.map;
+  if (orig && orig.normalMap) m.normalMap = orig.normalMap;
+  if (orig) m.side = orig.side;
+  return m;
+}
+
+function buildRealCar(car, T) {
+  const spec = CARS[car.model];
+  const drop = (car.tuning ? car.tuning.susp * 0.025 : 0) + (car.drop || 0);
+  const root = new THREE.Group(), body = new THREE.Group();
+  body.position.y = -drop; root.add(body);
+  const paintMats = new Map();
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(0.55, 0.2, 0.1 * (1 - car.tint * 0.8)), metalness: 0.1, roughness: 0.03, clearcoat: 1, transparent: true, opacity: 0.45 + car.tint * 0.5, side: THREE.DoubleSide, depthWrite: false });
+  const dented = car.dents && car.dents.length;
+  for (const p of T.parts) {
+    let mat = p.mat;
+    if (p.kind === 'paint') { if (!paintMats.has(p.mat)) paintMats.set(p.mat, realPaint(car, p.mat)); mat = paintMats.get(p.mat); }
+    else if (p.kind === 'glass') mat = glassMat;
+    const m = new THREE.Mesh(dented ? p.geo.clone() : p.geo, mat);
+    m.castShadow = p.kind !== 'glass'; m.receiveShadow = false;
+    if (p.kind === 'tail') m.userData.part = 'tl';
+    m.userData.src = p.src;
+    body.add(m);
+  }
+  const paint = paintMats.values().next().value || paintMaterial(car);
+  // spoiler, naklejki (w układzie "inner" jak w modelach proceduralnych: x = przód)
+  const inner = new THREE.Group(); inner.rotation.y = -Math.PI / 2; body.add(inner);
+  const W = T.sideX * 2;
+  const n0 = inner.children.length;
+  if (!(car.spoiler === 'wing' && (MODEL_CFG[car.model] || {}).stockWing)) addSpoiler(inner, car, T.deckZ + 0.03, T.deckY - (spec.body === 'hatch' ? 0.03 : 0), W * 0.96, paint);
+  for (let i = n0; i < inner.children.length; i++) inner.children[i].userData.part = 'spoiler';
+  if (car.decal && car.decal !== 'none') {
+    if (car.decal === 'stripes') {
+      const smat = new THREE.MeshStandardMaterial({ color: car.decalColor, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2 });
+      for (let i = 0; i < T.top.length - 1; i++) {
+        const a = T.top[i], b = T.top[i + 1];
+        if (a.glass || b.glass || Math.abs(b.y - a.y) > 0.15 || a.y < 0.4) continue;
+        const len = Math.hypot(b.z - a.z, b.y - a.y) + 0.01;
+        for (const z of [-0.13, 0.13]) {
+          const s = new THREE.Mesh(new THREE.BoxGeometry(len, 0.01, 0.16), smat);
+          s.position.set((a.z + b.z) / 2, (a.y + b.y) / 2 + 0.006, z * W); s.rotation.z = Math.atan2(b.y - a.y, b.z - a.z); inner.add(s);
+        }
+      }
+    }
+    addSideDecals(inner, car, spec.len, -spec.len * 0.02, T.sideY, T.sideX + 0.012, spec.len * 0.46);
+  }
+  const neon = NEONS.find(n => n.id === car.neon);
+  if (neon && neon.color) {
+    const nm = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.3, spec.len * 1.05), new THREE.MeshBasicMaterial({ color: neon.color, transparent: true, opacity: 0.55, depthWrite: false }));
+    nm.rotation.x = -Math.PI / 2; nm.position.y = 0.03; root.add(nm);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(W * 0.9, 0.03, spec.len * 0.8), new THREE.MeshBasicMaterial({ color: neon.color }));
+    glow.position.y = 0.2; body.add(glow);
+  }
+  // koła: fabryczne z modelu albo felgi z tuningu
+  const stock = !car.rim || car.rim === 'steel';
+  const wheels = [], pivots = [];
+  const order = [...T.corners].sort((a, b) => (b.front - a.front) || (a.xs - b.xs));
+  for (const k of order) {
+    let pivot, spin;
+    if (stock && !k.synth) {
+      pivot = new THREE.Group(); spin = new THREE.Group(); pivot.add(spin);
+      for (const p of k.meshes) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = true; spin.add(m); }
+    } else {
+      ({ pivot, spin } = buildWheel(car, k.r, Math.max(0.16, k.w * 0.9), k.xs, k.front));
+      spin.position.x = -k.xs * 0.01;
+    }
+    pivot.position.copy(k.c);
+    root.add(pivot); wheels.push(spin); if (k.front) pivots.push(pivot);
+  }
+  root.userData = { wheels, pivots, body, wheelR: T.wheelR, wheelBase: T.wb, len: spec.len, wid: W, real: true };
+  applyDamage(root, car);
+  return root;
 }
