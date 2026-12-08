@@ -11,7 +11,7 @@ const K = 111320, KX = K * Math.cos(LAT0 * Math.PI / 180);
 const API = 'https://api.openstreetmap.org/api/0.6';
 const UA = { 'User-Agent': 'szczecin-garage-game/1.0 (student project, github.com/Wiktorrr77/szczecin-garage)' };
 
-const nodes = new Map(), ways = new Map(), rels = new Map();
+const nodes = new Map(), ways = new Map(), rels = new Map(), tagged = new Map();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function getJSON(url) {
@@ -27,7 +27,7 @@ async function getJSON(url) {
 }
 function add(j) {
   for (const el of j.elements) {
-    if (el.type === 'node') nodes.set(el.id, [el.lat, el.lon]);
+    if (el.type === 'node') { nodes.set(el.id, [el.lat, el.lon]); if (el.tags) tagged.set(el.id, el); }
     else if (el.type === 'way') ways.set(el.id, el);
     else rels.set(el.id, el);
   }
@@ -165,5 +165,19 @@ out.elevation = { x0, z0, step: STEP, nx, nz, h: heights };
 console.log('elevation grid', nx, nz, 'min', Math.min(...heights), 'max', Math.max(...heights));
 
 mkdirSync('data', { recursive: true });
+// punkty: przystanki, ławki, znaki, sygnalizacja, przejścia, pojedyncze drzewa
+out.points = [];
+for (const el of tagged.values()) {
+  const t = el.tags;
+  const type = t.highway === 'bus_stop' ? 'bus' : (t.railway === 'tram_stop' || (t.public_transport === 'platform' && t.tram === 'yes')) ? 'tram'
+    : t.amenity === 'bench' ? 'bench' : t.highway === 'crossing' ? 'crossing' : t.highway === 'traffic_signals' ? 'signals'
+    : t.natural === 'tree' ? 'tree' : t.highway === 'stop' ? 'stop' : t.highway === 'give_way' ? 'giveway'
+    : t.amenity === 'waste_basket' ? 'bin' : t.amenity === 'fountain' ? 'fountain' : t.highway === 'street_lamp' ? 'lamp' : null;
+  if (!type) continue;
+  const [x, z] = P([el.id]);
+  if (x === undefined) continue;
+  out.points.push([type, x, z, t.name || '', t.shelter === 'yes' ? 1 : 0]);
+}
+console.log('points', out.points.length);
 writeFileSync('data/szczecin.json', JSON.stringify(out));
 console.log('roads', out.roads.length, 'buildings', out.buildings.length, 'water', out.water.length, 'green', out.green.length);
