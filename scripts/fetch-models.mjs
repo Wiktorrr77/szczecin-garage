@@ -27,7 +27,7 @@ for (const [id, uids] of Object.entries(PICKS)) {
         input = `${dir}/scene.gltf`;
       }
       const out = `models/${id}.glb`;
-      execSync(`npx --yes @gltf-transform/cli@4 optimize "${input}" ${out} --compress quantize --texture-compress webp --texture-size 1024 --simplify true --simplify-ratio 0.6 --simplify-error 0.0008`, { stdio: 'inherit' });
+      execSync(`npx --yes @gltf-transform/cli@4 optimize "${input}" ${out} --compress quantize --texture-compress webp --texture-size 1024 --palette false --join false --flatten false --instance false --simplify true --simplify-ratio 0.6 --simplify-error 0.0008`, { stdio: 'inherit' });
       const kb = Math.round(fs.statSync(out).size / 1024);
       console.log(id, 'saved', out, kb, 'KB');
       // spis materiałów i węzłów (do konfiguracji w grze)
