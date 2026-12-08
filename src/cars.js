@@ -137,7 +137,8 @@ export function damageEffects(car) {
     power: Math.max(0.2, power),
     grip: 1 - 0.14 * (d.left + d.right) / 200,
     pull: (d.left - d.right) / 100, // auto ściąga na stronę uszkodzonego zawieszenia
-    smoke: Math.max(0, (d.front - 30) / 70),
+    // dym dopiero gdy zostało 25% żywotności auta (stan w HUD = 100 - total)
+    smoke: (d.front + d.rear + d.left + d.right) / 4 >= 75 ? 0.15 + 0.85 * Math.min(1, ((d.front + d.rear + d.left + d.right) / 4 - 75) / 25) : 0,
     wrecked,
     total: (d.front + d.rear + d.left + d.right) / 4,
   };
