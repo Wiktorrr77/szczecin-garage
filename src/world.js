@@ -113,22 +113,52 @@ const FACADE_STYLES = [
   }),
 ];
 // parter: witryny sklepowe z szyldem (2 przęsła = 6.4 m x 4 m)
+const SHOPS = [
+  ['PIEKARNIA', '#7a4a1f', 'bread'], ['KWIACIARNIA', '#2f6b3a', 'flowers'], ['APTEKA', '#1d7a46', 'cross'], ['KAWIARNIA', '#3b2a22', 'cups'],
+  ['KEBAB', '#b3261e', 'awning'], ['FRYZJER', '#24324a', 'chair'], ['OPTYK', '#1f4f8f', 'glasses'], ['KSIĘGARNIA', '#5a2a5a', 'books'],
+  ['MIĘSNY', '#8f1f2a', 'awning'], ['KANTOR', '#c79a1a', 'board'], ['PIZZERIA', '#1f6b2a', 'awning'], ['WARZYWA', '#3d7a1f', 'fruit'],
+];
 function shopTexture() {
+  const N = SHOPS.length;
   return facadeTex((g, w, h) => {
     plaster(g, w, h, 220);
-    const signs = ['#1f4f8f', '#8f1f2a', '#2f6b3a', '#333333'];
-    for (let k = 0; k < 4; k++) {
-      const x0 = k * 256;
-      g.fillStyle = signs[k]; g.fillRect(x0 + 16, 22, 224, 34);
-      g.fillStyle = '#ffffff'; g.font = 'bold 22px Arial'; g.textAlign = 'center';
-      g.fillText(['PIEKARNIA', 'KWIACIARNIA', 'APTEKA', 'KAWIARNIA'][k], x0 + 128, 47);
-      g.fillStyle = '#2a2d30'; g.fillRect(x0 + 16, 66, 224, 176);
-      const gr = g.createLinearGradient(0, 70, 0, 240); gr.addColorStop(0, '#7d93a8'); gr.addColorStop(1, '#232b33');
-      g.fillStyle = gr; g.fillRect(x0 + 22, 72, 140, 164); g.fillRect(x0 + 172, 72, 62, 164);
-      g.fillStyle = '#c9a25a'; g.fillRect(x0 + 196, 150, 4, 16);
-      g.fillStyle = 'rgba(255,240,200,0.25)'; g.fillRect(x0 + 30, 150, 124, 70);
-    }
-  }, 1024, 256);
+    SHOPS.forEach(([name, col, deco], k) => {
+      const x0 = k * 256, r = (s) => hash(k * 13.7 + s);
+      // szyld
+      g.fillStyle = col; g.fillRect(x0 + 12, 18, 232, 40);
+      g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x0 + 12, 18, 232, 4);
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x0 + 12, 54, 232, 4);
+      g.fillStyle = col === '#c79a1a' ? '#1a1a1a' : '#ffffff';
+      g.font = `bold ${name.length > 9 ? 22 : 26}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(name, x0 + 128, 39);
+      // witryna i drzwi
+      g.fillStyle = '#2a2d30'; g.fillRect(x0 + 12, 66, 232, 180);
+      const glass = (x, y, ww, hh) => {
+        const gr = g.createLinearGradient(0, y, 0, y + hh); gr.addColorStop(0, '#8ea4b8'); gr.addColorStop(0.5, '#3b4c5c'); gr.addColorStop(1, '#1e262e');
+        g.fillStyle = gr; g.fillRect(x, y, ww, hh);
+        if (IMG.sky) { g.globalAlpha = 0.35; g.drawImage(IMG.sky, (k * 331) % (IMG.sky.width * 0.8), IMG.sky.height * 0.3, IMG.sky.width * 0.1, IMG.sky.height * 0.2, x, y, ww, hh * 0.6); g.globalAlpha = 1; }
+      };
+      const doorLeft = r(1) < 0.5, dx = doorLeft ? x0 + 20 : x0 + 180, wx = doorLeft ? x0 + 86 : x0 + 20;
+      glass(wx, 72, 150, 168); glass(dx + 4, 78, 50, 162);
+      g.fillStyle = '#1a1c1e'; g.fillRect(dx, 72, 58, 6); g.fillStyle = '#c9a25a'; g.fillRect(doorLeft ? dx + 48 : dx + 8, 150, 4, 18);
+      // towary w witrynie (ciepłe światło wnętrza)
+      g.fillStyle = 'rgba(255,236,190,0.22)'; g.fillRect(wx + 6, 150, 138, 84);
+      const items = (c1, c2, n, fn) => { for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? c1 : c2; fn(wx + 14 + (i % 6) * 22, 176 + Math.floor(i / 6) * 26, i); } };
+      if (deco === 'bread') items('#c58a3e', '#a9682a', 12, (x, y) => { g.beginPath(); g.ellipse(x + 8, y + 8, 10, 6, 0, 0, 7); g.fill(); });
+      if (deco === 'flowers') items('#e0457b', '#f2c94c', 12, (x, y) => { g.fillStyle = '#2f6b3a'; g.fillRect(x + 7, y + 6, 3, 18); g.fillStyle = (x % 3) ? '#e0457b' : '#f2c94c'; g.beginPath(); g.arc(x + 8, y + 4, 7, 0, 7); g.fill(); });
+      if (deco === 'cross') { g.fillStyle = '#29b35a'; g.fillRect(wx + 60, 100, 30, 80); g.fillRect(wx + 35, 125, 80, 30); }
+      if (deco === 'cups') items('#f4efe6', '#d9cbb3', 6, (x, y) => { g.fillRect(x + 2, y, 14, 14); });
+      if (deco === 'chair') { g.fillStyle = '#111'; g.fillRect(wx + 40, 160, 50, 12); g.fillRect(wx + 58, 172, 14, 50); g.fillStyle = '#ddd'; g.fillRect(wx + 30, 90, 70, 60); }
+      if (deco === 'glasses') { g.strokeStyle = '#111'; g.lineWidth = 4; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(wx + 40 + i * 35, 120 + i * 30, 9, 0, 7); g.arc(wx + 62 + i * 35, 120 + i * 30, 9, 0, 7); g.stroke(); } }
+      if (deco === 'books') items('#8a2a2a', '#2a4a8a', 12, (x, y, i) => { g.fillStyle = ['#8a2a2a', '#2a4a8a', '#d9b44a', '#2f6b3a'][i % 4]; g.fillRect(x, y - 6, 14, 22); });
+      if (deco === 'fruit') items('#d94a2a', '#e8c23a', 12, (x, y) => { g.beginPath(); g.arc(x + 8, y + 8, 7, 0, 7); g.fill(); });
+      if (deco === 'board') { g.fillStyle = '#111'; g.fillRect(wx + 20, 90, 110, 70); g.fillStyle = '#f2c94c'; g.font = 'bold 13px monospace'; g.textAlign = 'left'; ['EUR 4.27', 'USD 3.98', 'GBP 5.02'].forEach((t, i) => g.fillText(t, wx + 28, 105 + i * 20)); }
+      if (deco === 'awning') { // markiza w paski
+        for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? '#ffffff' : col; g.beginPath(); g.moveTo(x0 + 12 + i * 19.3, 60); g.lineTo(x0 + 12 + (i + 1) * 19.3, 60); g.lineTo(x0 + 12 + (i + 1) * 19.3, 84); g.lineTo(x0 + 12 + i * 19.3, 84); g.fill(); }
+        g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x0 + 12, 84, 232, 6);
+      }
+    });
+  }, N * 256, 256);
 }
 
 const FACADES = ['#e8d9b8', '#d9b99b', '#c9a27e', '#efe6d2', '#bfc6c9', '#e3c7a1', '#c98f76', '#d8d0bd', '#a9b4a0', '#e6dccb', '#b7a48c', '#cfae8a'];
@@ -560,6 +590,37 @@ export class World {
         for (let k = 0; k < seg; k++) idx.push(ci, ci + 1 + ((k + 1) % seg), ci + 1 + k);
       }
     }
+    // przejścia dla pieszych (zebry) na wlotach skrzyżowań; gdy OSM ma węzły przejść, rysuje je furniture.js
+    if (!(this.data.points || []).some(q => q[0] === 'crossing')) {
+      const key = (x, z) => Math.round(x * 2) + ',' + Math.round(z * 2);
+      const cnt = new Map(), maxW = new Map();
+      for (const [t, , , p] of this.data.roads) {
+        const w = ROAD_W[t] || 6;
+        for (let i = 0; i < p.length; i += 2) { const k = key(p[i], p[i + 1]); cnt.set(k, (cnt.get(k) || 0) + 1); maxW.set(k, Math.max(maxW.get(k) || 0, w)); }
+      }
+      for (let ri = 0; ri < this.data.roads.length; ri++) {
+        const [t, , , p] = this.data.roads[ri];
+        if (!SIDEWALK.test(t) || this.roadDeck.get(ri)) continue;
+        const w = (ROAD_W[t] || 6) / 2, n = p.length / 2;
+        for (let i = 0; i < n; i++) {
+          const k = key(p[i * 2], p[i * 2 + 1]);
+          const deg = (cnt.get(k) || 0) + (i > 0 && i < n - 1 ? 1 : 0);
+          if (deg < 3 || !inBounds(p[i * 2], p[i * 2 + 1])) continue;
+          const d = maxW.get(k) / 2 + 2.2;
+          for (const j of [i - 1, i + 1]) {
+            if (j < 0 || j >= n) continue;
+            const dx = p[j * 2] - p[i * 2], dz = p[j * 2 + 1] - p[i * 2 + 1], l = Math.hypot(dx, dz);
+            if (l < d + 3) continue;
+            const ux = dx / l, uz = dz / l, nx = -uz, nz = ux;
+            const cx = p[i * 2] + ux * d, cz = p[i * 2 + 1] + uz * d;
+            for (let o = -w + 0.6; o <= w - 0.5; o += 1.0) {
+              const mx = cx + nx * o, mz = cz + nz * o, yy = T.at(mx, mz) + 0.075;
+              addMark(mx - ux * 1.5, mz - uz * 1.5, mx + ux * 1.5, mz + uz * 1.5, 0.5, yy);
+            }
+          }
+        }
+      }
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -599,15 +660,38 @@ export class World {
 
     this._addMark = addMark;
     this._marks = { markPos, markIdx };
-    // tory tramwajowe
-    const rp = [];
-    for (const p of this.data.rails || []) for (let i = 0; i < p.length - 2; i += 2) {
-      if (!inBounds(p[i], p[i + 1])) continue;
-      rp.push(p[i], this.terrain.at(p[i], p[i + 1]) + 0.09, p[i + 1], p[i + 2], this.terrain.at(p[i + 2], p[i + 3]) + 0.09, p[i + 3]);
+    // tory tramwajowe: dwie stalowe szyny (rozstaw 1435 mm) na pasie z betonu/kostki
+    {
+      const railP = [], railC = [];
+      const rib = (ax, az, bx, bz, off, wdt, dy, col) => {
+        const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
+        const nx = -dz / l, nz = dx / l;
+        const o1 = off - wdt / 2, o2 = off + wdt / 2;
+        const P = (x, z, o) => [x + nx * o, this.terrain.at(x + nx * o, z + nz * o) + dy, z + nz * o];
+        const v = [P(ax, az, o1), P(ax, az, o2), P(bx, bz, o1), P(ax, az, o2), P(bx, bz, o2), P(bx, bz, o1)];
+        for (const q of v) { railP.push(...q); railC.push(col[0], col[1], col[2]); }
+      };
+      for (const p of this.data.rails || []) for (let i = 0; i < p.length - 2; i += 2) {
+        const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3];
+        if (!inBounds(ax, az)) continue;
+        const l = Math.hypot(bx - ax, bz - az), np = Math.max(1, Math.ceil(l / 4));
+        for (let k = 0; k < np; k++) {
+          const x0 = ax + (bx - ax) * k / np, z0 = az + (bz - az) * k / np, x1 = ax + (bx - ax) * (k + 1) / np, z1 = az + (bz - az) * (k + 1) / np;
+          rib(x0, z0, x1, z1, 0, 2.3, 0.082, [0.42, 0.41, 0.39]);
+          for (const sd of [-0.7175, 0.7175]) {
+            rib(x0, z0, x1, z1, sd, 0.12, 0.088, [0.1, 0.1, 0.1]);
+            rib(x0, z0, x1, z1, sd + 0.02, 0.06, 0.093, [0.78, 0.78, 0.8]);
+          }
+        }
+      }
+      const rg = new THREE.BufferGeometry();
+      rg.setAttribute('position', new THREE.Float32BufferAttribute(railP, 3));
+      rg.setAttribute('color', new THREE.Float32BufferAttribute(railC, 3));
+      rg.computeVertexNormals();
+      const rm = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+      rm.receiveShadow = true;
+      this.group.add(rm);
     }
-    const rg = new THREE.BufferGeometry();
-    rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
-    this.group.add(new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0x8a8a8a })));
   }
 
   // przejścia dla pieszych przy skrzyżowaniach + zamknięcie siatki oznakowania
@@ -718,7 +802,7 @@ export class World {
         const shade = 0.85 + 0.15 * Math.abs(Math.sin(Math.atan2(z1 - z0, x1 - x0)));
         const sc = wc.clone().multiplyScalar(shade);
         quad(S, [x0, yG, z0], [x1, yG, z1], [x1, yT, z1], [x0, yT, z0], sc, [u0, 0, u1, (yT - yG) / 3.2]);
-        if (hasShop) quad(shop, [x0, y0, z0], [x1, y0, z1], [x1, yG, z1], [x0, yG, z0], c.clone().multiplyScalar(shade), [u0 / 4 + (bi % 4) / 4, (y0 - yG) / 4 + 1, u1 / 4 + (bi % 4) / 4, 1]);
+        if (hasShop) quad(shop, [x0, y0, z0], [x1, y0, z1], [x1, yG, z1], [x0, yG, z0], c.clone().multiplyScalar(shade), [u0 / SHOPS.length + (bi % SHOPS.length) / SHOPS.length, (y0 - yG) / 4 + 1, u1 / SHOPS.length + (bi % SHOPS.length) / SHOPS.length, 1]);
         // gzyms i attyka: listwa wysunięta na zewnątrz
         let nx = (z1 - z0) / (len || 1), nz = -(x1 - x0) / (len || 1);
         if (len > 0.5 && pin(p, (x0 + x1) / 2 + nx * 0.2, (z0 + z1) / 2 + nz * 0.2)) { nx = -nx; nz = -nz; }

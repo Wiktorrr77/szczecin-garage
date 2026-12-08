@@ -10,6 +10,7 @@ import { initUI } from './ui.js';
 import { Props } from './props.js';
 import { Traffic } from './traffic.js';
 import { StreetLife } from './streetlife.js';
+import { Furniture } from './furniture.js';
 import { damageEffects } from './cars.js';
 import { Effects } from './effects.js';
 
@@ -174,6 +175,7 @@ class Game {
     this.world = new World(data, this.scene);
     $('loadText').textContent = 'Sadzenie drzew i stawianie latarni…';
     await new Promise(r => setTimeout(r, 30));
+    this.furniture = new Furniture(this.world, this.scene);
     this.props = new Props(this.world, this.scene);
     this.traffic = new Traffic(this.world, this.scene, 40);
     this.street = new StreetLife(this.world, this.scene, this.traffic.templates, this.traffic.mat, this.props);

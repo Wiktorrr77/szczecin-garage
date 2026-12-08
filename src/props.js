@@ -111,9 +111,18 @@ export class Props {
         acc = s - l;
       }
     }
+    // pojedyncze drzewa zmapowane w OSM (prawdziwe położenie)
+    const osmTrees = (W.data.points || []).filter(q => q[0] === 'tree');
+    let osmAdded = 0;
+    for (let k = 0; k < osmTrees.length && osmAdded < 4500; k++) {
+      const [, x, z] = osmTrees[Math.floor(hash(k * 0.731) * osmTrees.length)]; // losowa (deterministyczna) próbka
+      if (W.surface(x, z) === 1 || !this.free(x, z, 4)) continue;
+      this.add('tree', x, z, 0.75 + rnd() * 0.5, rnd() * 6);
+      osmAdded++;
+    }
     // drzewa w parkach i na trawnikach
     let added = 0;
-    for (let tries = 0; tries < 90000 && added < 2500; tries++) {
+    for (let tries = 0; tries < 90000 && added < Math.max(800, 2500 - osmAdded / 2); tries++) {
       const x = BOUNDS.minX + rnd() * (BOUNDS.maxX - BOUNDS.minX), z = BOUNDS.minZ + rnd() * (BOUNDS.maxZ - BOUNDS.minZ);
       if (W.surface(x, z) !== 3) continue;
       if (W.surface(x + 4, z) === 1 || W.surface(x - 4, z) === 1 || W.surface(x, z + 4) === 1 || W.surface(x, z - 4) === 1) continue;
