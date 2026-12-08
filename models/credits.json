@@ -11,17 +11,6 @@
   "kb": 1909
  },
  {
-  "id": "e46",
-  "uid": "06c82112c0684db5bbb2c21ab28fc3fc",
-  "name": "BMW 3 Series Coupe MK2 (E46) 1999-2006",
-  "author": "Merc_TV",
-  "profile": "https://sketchfab.com/szymonpasterczyk",
-  "license": "CC Attribution",
-  "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
-  "url": "https://sketchfab.com/3d-models/bmw-3-series-coupe-mk2-e46-1999-2006-06c82112c0684db5bbb2c21ab28fc3fc",
-  "kb": 3301
- },
- {
   "id": "impreza",
   "uid": "d2a7a11fec074476a797fec81ac4b0e8",
   "name": "2006 Subaru Impreza WRX STI",
@@ -53,5 +42,16 @@
   "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
   "url": "https://sketchfab.com/3d-models/fso-polonez-atu-1996-1997-ff3fecdbd70149508eb778954e5003ee",
   "kb": 1735
+ },
+ {
+  "id": "e46",
+  "uid": "f5f00aecf89845709d02be03a8007752",
+  "name": "BMW M3 Coupe (E46)",
+  "author": "Mona x Supercars",
+  "profile": "https://sketchfab.com/Car2022",
+  "license": "CC Attribution",
+  "licenseUrl": "http://creativecommons.org/licenses/by/4.0/",
+  "url": "https://sketchfab.com/3d-models/bmw-m3-coupe-e46-f5f00aecf89845709d02be03a8007752",
+  "kb": 2030
  }
 ]
