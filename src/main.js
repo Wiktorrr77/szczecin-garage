@@ -489,7 +489,9 @@ class Game {
 
     // model gracza
     const m = this.playerMesh;
-    m.position.set(p.x, p.y, p.z);
+    // środek modelu = tylna oś + połowa rozstawu osi (fizyka liczy w środku masy)
+    const mo = p.L / 2 - p.b;
+    m.position.set(p.x + Math.sin(p.h) * mo, p.y, p.z + Math.cos(p.h) * mo);
     m.rotation.set(-p.slopePitch, p.h, p.slopeRoll, 'YXZ');
     const ud = m.userData;
     for (const w of ud.wheels) w.rotation.x = p.wheelSpin;

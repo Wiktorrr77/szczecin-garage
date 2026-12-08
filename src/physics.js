@@ -144,8 +144,9 @@ export class CarPhysics {
     if (brk > 0 && uPrev > 0 && this.u < 0 && thr === 0) this.u = 0; // hamowanie do zera, potem dopiero wsteczny
     const vDyn = this.v + dv * dt, rDyn = this.r + dr * dt;
     const rKin = this.u * Math.tan(delta) / this.L;
-    this.v = blend * vDyn + (1 - blend) * this.v * Math.max(0, 1 - 8 * dt);
     this.r = blend * rDyn + (1 - blend) * rKin;
+    // tylna oś toczy się bez poślizgu: prędkość boczna środka masy = b * r (tył jedzie po śladzie, nie wychyla się na zewnątrz)
+    this.v = blend * vDyn + (1 - blend) * this.b * this.r;
     // drobne tłumienie + asystent stabilności (bez ręcznego): ogranicza obrót ponad to, co wynika ze skrętu
     this.r *= 1 - 0.6 * dt;
     if (!input.handbrake && blend > 0) {
@@ -153,7 +154,7 @@ export class CarPhysics {
       const rCap = mu * G * 1.25 / Math.max(2, spd);
       const rT = clamp(rKin, -rCap, rCap);
       this.r += (rT - this.r) * Math.min(1, dt * 6);
-      this.v *= Math.max(0, 1 - dt * 4.5);
+      this.v += (this.b * this.r - this.v) * Math.min(1, dt * 10); // tylne koła trzymają się drogi
     }
     this.ax = du; this.ay = dv + this.u * this.r;
 
