@@ -84,9 +84,10 @@ export class CarPhysics {
 
     // --- kierownica ---
     const spd = Math.abs(this.u);
-    const maxSteer = Math.min(0.68, 2.0 * mu * G * this.L * (0.9 + 0.1 * s.handling) / Math.max(1, spd * spd) + 0.03);
+    // maks. kąt skrętu: pełny przy małej prędkości, przy dużej taki, by nie przekroczyć przyczepności (~1.2 g)
+    const maxSteer = Math.min(0.6, Math.atan(1.25 * mu * G * this.L * (0.9 + 0.1 * s.handling) / Math.max(1, spd * spd)) + 0.02);
     const target = clamp(input.steer, -1, 1) * maxSteer;
-    const steerRate = (3.2 + 2.4 * s.handling) * (Math.abs(target) < Math.abs(this.steer) ? 1.6 : 1);
+    const steerRate = (2.6 + 2.0 * s.handling) * (Math.abs(target) < Math.abs(this.steer) ? 2.2 : 1) * (1.4 - 0.6 * clamp(spd / 30, 0, 1)); // kierownica wolniejsza przy dużej prędkości, szybko wraca
     this.steer += clamp(target - this.steer, -steerRate * dt, steerRate * dt);
     const delta = -this.steer + dmg.pull * 0.04; // + w lewo
 
@@ -149,9 +150,9 @@ export class CarPhysics {
     this.r *= 1 - 0.6 * dt;
     if (!input.handbrake && blend > 0) {
       // asystent przyczepności: obrót dąży do toru wynikającego ze skrętu (ograniczonego przyczepnością), poślizg boczny gaśnie
-      const rCap = mu * G * 1.45 / Math.max(2, spd);
+      const rCap = mu * G * 1.25 / Math.max(2, spd);
       const rT = clamp(rKin, -rCap, rCap);
-      this.r += (rT - this.r) * Math.min(1, dt * 5);
+      this.r += (rT - this.r) * Math.min(1, dt * 6);
       this.v *= Math.max(0, 1 - dt * 4.5);
     }
     this.ax = du; this.ay = dv + this.u * this.r;

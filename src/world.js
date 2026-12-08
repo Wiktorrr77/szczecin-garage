@@ -150,6 +150,69 @@ function makeWaterMaterial() {
   return m;
 }
 
+// ---------- tekstury gruntu (wysoka rozdzielczość, kafelkowane w metrach) ----------
+function canvasTexture(n, draw, srgb = true) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = n;
+  draw(cv.getContext('2d'), n);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function grassTexture() { // 512 px = 3.1 m: źdźbła w kilku odcieniach
+  return canvasTexture(512, (g, n) => {
+    g.fillStyle = '#4f7a35'; g.fillRect(0, 0, n, n);
+    for (let i = 0; i < 26000; i++) {
+      const x = hash(i * 1.17) * n, y = hash(i * 2.31) * n, l = 4 + hash(i * 3.7) * 9, a = (hash(i * 5.1) - 0.5) * 1.2;
+      const h = 85 + hash(i * 7.3) * 30, L = 22 + hash(i * 9.9) * 26;
+      g.strokeStyle = `hsl(${h},${45 + hash(i) * 20}%,${L}%)`; g.lineWidth = 1 + hash(i * 4.4);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
+      g.beginPath(); g.moveTo(x - n, y); g.lineTo(x - n + Math.sin(a) * l, y - Math.cos(a) * l); g.stroke();
+      g.beginPath(); g.moveTo(x, y + n); g.lineTo(x + Math.sin(a) * l, y + n - Math.cos(a) * l); g.stroke();
+    }
+  });
+}
+function paveTexture() { // 512 px = 4 m: płyty chodnikowe 50x50 cm z fugami i przebarwieniami
+  return canvasTexture(512, (g, n) => {
+    const s = n / 8;
+    const im = g.createImageData(n, n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const ti = Math.floor(x / s), tj = Math.floor(y / s);
+      const base = 168 + (hash(ti * 31 + tj * 7) - 0.5) * 26;
+      const fx = x % s, fy = y % s;
+      const joint = fx < 2 || fy < 2 ? -55 : fx < 3 || fy < 3 ? -20 : 0;
+      const grain = (hash(x * 13.1 + y * 7.7) - 0.5) * 22 + (hash(Math.floor(x / 3) * 5 + Math.floor(y / 3) * 11) - 0.5) * 10;
+      const v = base + joint + grain;
+      im.data.set([v, v * 0.975, v * 0.94, 255], (y * n + x) * 4);
+    }
+    g.putImageData(im, 0, 0);
+    // plamy i zabrudzenia
+    for (let k = 0; k < 40; k++) {
+      const x = hash(k * 3.3) * n, y = hash(k * 5.7) * n, r = 6 + hash(k * 9.1) * 22;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(60,55,45,0.16)'); gr.addColorStop(1, 'rgba(60,55,45,0)');
+      g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+  });
+}
+function noiseTexture() { // gładki szum wartości w 3 kanałach (warianty kolorów na dużą skalę)
+  return canvasTexture(256, (g, n) => {
+    const im = g.createImageData(n, n);
+    const oct = (x, y, c) => {
+      let v = 0, a = 0.5, f = 8;
+      for (let o = 0; o < 4; o++) {
+        const X = x * f / n, Y = y * f / n, xi = Math.floor(X), yi = Math.floor(Y), tx = X - xi, ty = Y - yi;
+        const h = (i, j) => hash(((i % f + f) % f) * 57 + ((j % f + f) % f) * 131 + c * 977 + o * 31);
+        const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+        v += a * ((h(xi, yi) * (1 - sx) + h(xi + 1, yi) * sx) * (1 - sy) + (h(xi, yi + 1) * (1 - sx) + h(xi + 1, yi + 1) * sx) * sy);
+        a *= 0.5; f *= 2;
+      }
+      return v / 0.9375;
+    };
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) im.data.set([oct(x, y, 0) * 255, oct(x, y, 1) * 255, oct(x, y, 2) * 255, 255], (y * n + x) * 4);
+    g.putImageData(im, 0, 0);
+  }, false);
+}
+
 export class World {
   constructor(data, scene) {
     this.data = data;
@@ -295,23 +358,14 @@ export class World {
     const cv = document.createElement('canvas');
     cv.width = W0; cv.height = H0;
     const g = cv.getContext('2d');
-    g.fillStyle = '#b4aea2'; g.fillRect(0, 0, W0, H0);
-    // drobny szum (płyty chodnikowe)
-    const nc = document.createElement('canvas'); nc.width = nc.height = 64;
-    const ng = nc.getContext('2d'); const nd = ng.createImageData(64, 64);
-    for (let i = 0; i < 64 * 64; i++) { const v = 160 + hash(i) * 40 + ((i % 64) % 8 === 0 || Math.floor(i / 64) % 8 === 0 ? -25 : 0); nd.data.set([v, v * 0.97, v * 0.92, 255], i * 4); }
-    ng.putImageData(nd, 0, 0);
-    g.globalAlpha = 0.35; g.fillStyle = g.createPattern(nc, 'repeat'); g.fillRect(0, 0, W0, H0); g.globalAlpha = 1;
+    // maska klas nawierzchni (R = trawa, B = woda); detal rysuje shader z tekstur w skali metrów
+    g.fillStyle = '#000'; g.fillRect(0, 0, W0, H0);
     const tp = p => { g.beginPath(); for (let i = 0; i < p.length; i += 2) (i ? g.lineTo : g.moveTo).call(g, p[i] - BOUNDS.minX, p[i + 1] - BOUNDS.minZ); };
-    g.fillStyle = '#6a9a52'; for (const p of this.data.green) { tp(p); g.fill(); }
-    g.strokeStyle = '#5c8a46'; g.lineWidth = 1.5; for (const p of this.data.green) { tp(p); g.stroke(); }
-    g.fillStyle = '#2f6290'; for (const p of this.data.water) { tp(p); g.fill('evenodd'); }
-    // krawężniki: szerszy jasny obrys pod jezdnią
-    g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#c9c4b8';
-    for (const [t, , , p] of this.data.roads) { if (t === 'pedestrian') continue; g.lineWidth = (ROAD_W[t] || 6) + 3; tp(p); g.stroke(); }
+    g.fillStyle = '#f00'; for (const p of this.data.green) { tp(p); g.fill(); }
+    g.fillStyle = '#00f'; for (const p of this.data.water) { tp(p); g.fill('evenodd'); }
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
+    tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
+    tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
     const W = W0, H = H0;
     // siatka terenu z wysokościami (co ~10 m)
     const sx = Math.ceil(W / 10), sz = Math.ceil(H / 10);
@@ -323,24 +377,24 @@ export class World {
       gp.setXYZ(i, x, this.terrain.at(x, z) - 0.02, z);
     }
     gg.computeVertexNormals();
-    // detal nawierzchni: drobna faktura w skali metrów nakładana na mapę gruntu
-    const gmat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
-    const det = (() => {
-      const cv2 = document.createElement('canvas'); cv2.width = cv2.height = 256;
-      const g2 = cv2.getContext('2d'), d = g2.createImageData(256, 256);
-      for (let i = 0; i < 256 * 256; i++) { const x = i % 256, y = (i / 256) | 0; const v = 195 + (hash(i * 0.73) - 0.5) * 100 + (x % 64 === 0 || y % 64 === 0 ? -35 : 0); d.data.set([v, v, v, 255], i * 4); }
-      g2.putImageData(d, 0, 0);
-      const t = new THREE.CanvasTexture(cv2); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-      return t;
-    })();
+    const gmat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+    const grassT = grassTexture(), paveT = paveTexture(), noiseT = noiseTexture();
     gmat.onBeforeCompile = sh => {
-      sh.uniforms.detailMap = { value: det };
-      sh.uniforms.detailScale = { value: new THREE.Vector2(W / 2, H / 2) };
-      sh.fragmentShader = 'uniform sampler2D detailMap; uniform vec2 detailScale;\n' + sh.fragmentShader.replace('#include <map_fragment>',
-        `#include <map_fragment>
-        float dt = texture2D( detailMap, vMapUv * detailScale ).r / 0.78;
-        float dt2 = texture2D( detailMap, vMapUv * detailScale * 0.137 ).r / 0.78;
-        diffuseColor.rgb *= mix( 1.0, dt * 0.7 + dt2 * 0.3, 0.55 );`);
+      Object.assign(sh.uniforms, {
+        maskMap: { value: tex }, grassMap: { value: grassT }, paveMap: { value: paveT }, noiseMap: { value: noiseT },
+        gOrigin: { value: new THREE.Vector2(BOUNDS.minX, BOUNDS.minZ) }, gSize: { value: new THREE.Vector2(W, H) },
+      });
+      sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = `varying vec3 vWPos; uniform sampler2D maskMap, grassMap, paveMap, noiseMap; uniform vec2 gOrigin, gSize;\n` + sh.fragmentShader.replace('#include <map_fragment>', `
+        vec2 wp = vWPos.xz;
+        vec3 mk = texture2D(maskMap, (wp - gOrigin) / gSize).rgb;
+        float n1 = texture2D(noiseMap, wp / 23.0).r, n2 = texture2D(noiseMap, wp / 97.0).g, n3 = texture2D(noiseMap, wp / 5.3).b;
+        float gw = smoothstep(0.42, 0.58, mk.r + (n3 - 0.5) * 0.22);
+        vec3 grass = texture2D(grassMap, wp / 3.1).rgb * mix(0.78, 1.12, n1) * mix(vec3(1.0), vec3(1.08, 1.02, 0.8), n2);
+        vec3 pave = texture2D(paveMap, wp / 4.0).rgb * mix(0.88, 1.06, n1) * mix(1.0, 0.92, n2);
+        vec3 col = mix(pave, grass, gw);
+        col = mix(col, vec3(0.28, 0.26, 0.22), smoothstep(0.3, 0.7, mk.b) * 0.8);
+        diffuseColor.rgb *= col;`);
     };
     const ground = new THREE.Mesh(gg, gmat);
     ground.receiveShadow = true;
@@ -378,18 +432,17 @@ export class World {
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
       return t;
     };
-    const asphalt = mkTex(256, (g, n) => {
+    const asphalt = mkTex(1024, (g, n) => { // 1024 px = 8 m: kruszywo, łaty, pęknięcia
       const im = g.createImageData(n, n);
       for (let i = 0; i < n * n; i++) {
-        const v = 150 + (hash(i) - 0.5) * 60 + (hash(i * 7 + 3) > 0.985 ? 50 : 0);
+        const x = i % n, y = (i / n) | 0;
+        const v = 128 + (hash(i * 0.917) - 0.5) * 46 + (hash(Math.floor(x / 4) * 7 + Math.floor(y / 4) * 131) - 0.5) * 18 + (hash(i * 7 + 3) > 0.992 ? 55 : 0);
         im.data.set([v, v, v * 1.02, 255], i * 4);
       }
       g.putImageData(im, 0, 0);
-      // łaty i pęknięcia
-      g.strokeStyle = 'rgba(40,40,40,0.35)'; g.lineWidth = 1;
-      for (let k = 0; k < 6; k++) { g.beginPath(); let x = hash(k) * n, y = hash(k + 9) * n; g.moveTo(x, y); for (let j = 0; j < 6; j++) { x += (hash(k * 13 + j) - 0.5) * 40; y += (hash(k * 17 + j) - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
-      g.fillStyle = 'rgba(60,60,64,0.25)';
-      for (let k = 0; k < 4; k++) g.fillRect(hash(k + 30) * n, hash(k + 40) * n, 30 + hash(k + 50) * 50, 20 + hash(k + 60) * 40);
+      g.strokeStyle = 'rgba(25,25,25,0.45)';
+      for (let k = 0; k < 10; k++) { g.lineWidth = 1 + hash(k * 3) * 1.5; g.beginPath(); let x = hash(k) * n, y = hash(k + 9) * n; g.moveTo(x, y); for (let j = 0; j < 9; j++) { x += (hash(k * 13 + j) - 0.5) * 90; y += (hash(k * 17 + j) - 0.5) * 90; g.lineTo(x, y); } g.stroke(); }
+      for (let k = 0; k < 6; k++) { g.fillStyle = `rgba(${hash(k) > 0.5 ? '45,45,48' : '95,95,98'},0.28)`; g.fillRect(hash(k + 30) * n, hash(k + 40) * n, 90 + hash(k + 50) * 160, 60 + hash(k + 60) * 120); }
     });
     const tiles = mkTex(128, (g, n) => {
       g.fillStyle = '#a9a49a'; g.fillRect(0, 0, n, n);
@@ -414,7 +467,7 @@ export class World {
     };
     const swQuad = (pts, color) => { // 4 punkty [x,y,z]
       const k = swPos.length / 3;
-      for (const [x, y, z] of pts) { swPos.push(x, y, z); swCol.push(color.r, color.g, color.b); swUv.push((x + z * 0.0) / 2, (z + y * 4) / 2); }
+      for (const [x, y, z] of pts) { swPos.push(x, y, z); swCol.push(color.r, color.g, color.b); swUv.push(x / 4, (z + y * 4) / 4); }
       swIdx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
     };
     const curbC = new THREE.Color(0xd2cfc8), walkC = new THREE.Color(0xffffff), curbSide = new THREE.Color(0xbcb8b0);
@@ -505,7 +558,7 @@ export class World {
     sg.setAttribute('uv', new THREE.Float32BufferAttribute(swUv, 2));
     sg.setIndex(swIdx);
     sg.computeVertexNormals();
-    const sw = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: tiles, vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    const sw = new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: paveTexture(), vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
     sw.receiveShadow = true;
     this.group.add(sw);
 

@@ -47,6 +47,7 @@ const discMat = new THREE.MeshStandardMaterial({ color: 0x8a8d90, metalness: 0.8
 const caliperMat = new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.4 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = v => clamp(v, 0, 1);
+let LOD = false; // uproszczona siatka dla ruchu ulicznego / parkujących
 const SHARED = [tireMat, darkMat, trimMat, lightMat, tailMat, chromeMat, linerMat, discMat, caliperMat];
 
 // zagęszczony kształt z punktów w metrach (wgniecenia potrzebują wierzchołków)
@@ -163,8 +164,8 @@ function buildRim(style, r, color) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color, metalness: style === 'steel' ? 0.3 : 0.85, roughness: style === 'steel' ? 0.55 : 0.25 });
   const rr = r * 0.7;
-  const disc = (rad, th, m, x = 0) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, th, 24), m); c.rotation.z = Math.PI / 2; c.position.x = x; g.add(c); return c; };
-  const ring = (inner, outer, x = 0.022) => { const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 28), mat); m.rotation.y = Math.PI / 2; m.position.x = x; g.add(m); };
+  const disc = (rad, th, m, x = 0) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, th, LOD ? 10 : 24), m); c.rotation.z = Math.PI / 2; c.position.x = x; g.add(c); return c; };
+  const ring = (inner, outer, x = 0.022) => { const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, LOD ? 10 : 28), mat); m.rotation.y = Math.PI / 2; m.position.x = x; g.add(m); };
   const spokes = (n, w, len, x = 0.012, twist = 0) => {
     for (let i = 0; i < n; i++) {
       const s = new THREE.Mesh(new THREE.BoxGeometry(0.025, w, len), mat);
@@ -175,12 +176,12 @@ function buildRim(style, r, color) {
     }
   };
   // barrel (wnętrze felgi)
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.16, 24, 1, true), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide }));
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.16, LOD ? 10 : 24, 1, true), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide }));
   barrel.rotation.z = Math.PI / 2; barrel.position.x = -0.07; g.add(barrel);
   switch (style) {
     case 'steel': {
       disc(rr, 0.02, mat, 0);
-      for (let i = 0; i < 8; i++) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.025, 8), darkMat); h.rotation.z = Math.PI / 2; const a = i / 8 * Math.PI * 2; h.position.set(0.006, Math.sin(a) * rr * 0.62, Math.cos(a) * rr * 0.62); g.add(h); }
+      if (!LOD) for (let i = 0; i < 8; i++) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.025, 8), darkMat); h.rotation.z = Math.PI / 2; const a = i / 8 * Math.PI * 2; h.position.set(0.006, Math.sin(a) * rr * 0.62, Math.cos(a) * rr * 0.62); g.add(h); }
       disc(rr * 0.38, 0.05, chromeMat, 0.015);
       break;
     }
@@ -188,7 +189,7 @@ function buildRim(style, r, color) {
     case 'multi': ring(rr * 0.9, rr); spokes(12, rr * 0.07, rr * 0.82, 0.012, 0); break;
     case 'dish': {
       ring(rr * 0.62, rr, 0.03);
-      const lip = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.018, 6, 28), chromeMat); lip.rotation.y = Math.PI / 2; lip.position.x = 0.03; g.add(lip);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.018, LOD ? 3 : 6, LOD ? 10 : 28), chromeMat); lip.rotation.y = Math.PI / 2; lip.position.x = 0.03; g.add(lip);
       spokes(6, rr * 0.1, rr * 0.55, 0.0);
       break;
     }
@@ -204,7 +205,7 @@ function buildRim(style, r, color) {
       break;
     }
   }
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(rr * 0.17, rr * 0.17, 0.05, 12), style === 'steel' ? chromeMat : mat);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(rr * 0.17, rr * 0.17, 0.05, LOD ? 6 : 12), style === 'steel' ? chromeMat : mat);
   cap.rotation.z = Math.PI / 2; cap.position.x = 0.012; g.add(cap);
   return g;
 }
@@ -215,16 +216,16 @@ function buildWheel(car, r, tw, xs, front) {
   // opona z zaokrągloną ścianą boczną
   const pts = [[r * 0.71, -tw / 2], [r - 0.05, -tw / 2], [r - 0.012, -tw / 2 + 0.03], [r, -tw / 4], [r, tw / 4], [r - 0.012, tw / 2 - 0.03], [r - 0.05, tw / 2], [r * 0.71, tw / 2]]
     .map(([a, b]) => new THREE.Vector2(a, b));
-  const tg = new THREE.LatheGeometry(pts, 28);
+  const tg = new THREE.LatheGeometry(pts, LOD ? 12 : 28);
   tg.rotateZ(Math.PI / 2);
   const tire = new THREE.Mesh(tg, tireMat);
   tire.castShadow = true;
   spin.add(tire);
   // wewnętrzna zaślepka
-  const back = new THREE.Mesh(new THREE.CircleGeometry(r * 0.72, 20), linerMat);
+  const back = new THREE.Mesh(new THREE.CircleGeometry(r * 0.72, LOD ? 8 : 20), linerMat);
   back.rotation.y = xs > 0 ? -Math.PI / 2 : Math.PI / 2; back.position.x = -xs * tw * 0.35; spin.add(back);
   // tarcza hamulcowa
-  const bd = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.52, r * 0.52, 0.03, 20), discMat);
+  const bd = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.52, r * 0.52, 0.03, LOD ? 8 : 20), discMat);
   bd.rotation.z = Math.PI / 2; bd.position.x = xs * 0.0; spin.add(bd);
   const rim = buildRim(car.rim || 'steel', r, car.rimColor || '#c0c4c8');
   rim.position.x = xs * (tw / 2 - 0.05);
@@ -242,6 +243,7 @@ function buildWheel(car, r, tw, xs, front) {
 
 // ---------- karoseria ----------
 export function buildCar(car) {
+  LOD = !!car.lod;
   const spec = CARS[car.model];
   const prof = PROFILES[spec.body];
   const L = spec.len, W = spec.wid, H = spec.hgt;
@@ -325,7 +327,7 @@ export function buildCar(car) {
   for (let x = -L / 2; x < L / 2; ) {
     st.push(x);
     const nearArch = Math.min(Math.abs(Math.abs(x) - wb / 2)) < R + 0.05, nearEnd = Math.abs(x) > L / 2 - 0.3;
-    x += nearEnd ? 0.012 : nearArch ? 0.03 : 0.07;
+    x += LOD ? (nearEnd ? 0.07 : nearArch ? 0.09 : 0.3) : nearEnd ? 0.012 : nearArch ? 0.03 : 0.07;
   }
   st.push(L / 2);
   const lowerG = loft(st, (x, t) => {
@@ -338,7 +340,7 @@ export function buildCar(car) {
     let y = yc + hh * v;
     if (v > 0) y += 0.025 * (1 - (z / Math.max(0.01, hw)) ** 2) * Math.min(1, hw / 0.5); // wypukła maska/dach
     return [z, y];
-  }, 40, true);
+  }, LOD ? 18 : 40, true);
   {
     const lp = lowerG.attributes.position, li = lowerG.index.array, pI = [], tI = [];
     for (let k = 0; k < li.length; k += 6) {
@@ -356,7 +358,7 @@ export function buildCar(car) {
   }
   // nadkola (ciemne wnętrza)
   for (const xa of [wb / 2, -wb / 2]) {
-    const lg = new THREE.CylinderGeometry(R - 0.015, R - 0.015, W - 0.12, 20, 1, true, Math.PI / 2, Math.PI);
+    const lg = new THREE.CylinderGeometry(R - 0.015, R - 0.015, W - 0.12, LOD ? 8 : 20, 1, true, Math.PI / 2, Math.PI);
     lg.rotateX(Math.PI / 2);
     const liner = new THREE.Mesh(lg, linerMat);
     liner.position.set(xa, r, 0);
@@ -377,9 +379,10 @@ export function buildCar(car) {
   const bx = (xr1 + xf1) / 2 + (spec.body === 'coupe' || spec.body === 'muscle' ? 0.18 : 0.02);
   const brk = [xf1 + 0.05, xr1 - 0.05, sideEnd, bx - 0.05, bx + 0.05, xf0 - 0.06];
   let gst = [];
-  for (let i = 0; i <= 70; i++) gst.push(xr0 + 0.01 + (xf0 - xr0 - 0.02) * i / 70);
+  const GN = LOD ? 14 : 70;
+  for (let i = 0; i <= GN; i++) gst.push(xr0 + 0.01 + (xf0 - xr0 - 0.02) * i / GN);
   gst = gst.filter(x => brk.every(b => Math.abs(x - b) > 0.012)).concat(brk.filter(b => b > xr0 + 0.01 && b < xf0 - 0.01)).sort((a, b) => a - b);
-  const GM = 26;
+  const GM = LOD ? 12 : 26;
   const gring = (x, t) => {
     const yb = topAt(x) - 0.02, yr = Math.max(yb + 0.01, roofAt(x));
     const hwB = surfZ(x, yb) * 0.97;
@@ -426,13 +429,13 @@ export function buildCar(car) {
     const mx = xf0 - 0.16, my = topAt(xf0 - 0.16) + 0.08, mz = surfZ(mx, my - 0.14) + 0.06;
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.1), darkMat);
     arm.position.set(mx, my - 0.02, sd * (mz - 0.05)); inner.add(arm);
-    const mir = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), paint);
+    const mir = new THREE.Mesh(new THREE.SphereGeometry(0.1, LOD ? 6 : 14, LOD ? 4 : 10), paint);
     mir.scale.set(0.75, 0.62, 1); mir.position.set(mx, my + 0.02, sd * (mz + 0.04)); inner.add(mir);
     const mg = new THREE.Mesh(new THREE.CircleGeometry(0.06, 14), chromeMat);
     mg.scale.set(1, 0.7, 1); mg.position.set(mx - 0.068, my + 0.02, sd * (mz + 0.05)); mg.rotation.y = -Math.PI / 2; inner.add(mg);
     for (const hx of spec.body === 'hatch' || spec.body === 'sedan' || spec.body === 'liftback' ? [bx + 0.35, bx - 0.45] : [bx - 0.25]) {
       const hy = topAt(hx) - 0.09;
-      const hd = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.12, 4, 8), chromeMat);
+      const hd = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.12, LOD ? 1 : 4, LOD ? 4 : 8), chromeMat);
       hd.rotation.z = Math.PI / 2; hd.position.set(hx, hy, sd * (surfZ(hx, hy) + 0.01)); inner.add(hd);
     }
     // listwa progowa
@@ -454,7 +457,7 @@ export function buildCar(car) {
   const addBox = (w, h, d, mat, x, y, z, part, rot = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(d, h, w), mat); m.position.set(x, y, z); m.rotation.y = rot; if (part) m.userData.part = part; inner.add(m); return m; };
   const addFront = (w, h, mat, y, z, part, d = 0.03, sgn = 1) => {
     // detal dzielony na wąskie pasy, każdy przylega do krzywizny nadwozia
-    const n = Math.max(1, Math.ceil(w / 0.05)), g = new THREE.Group();
+    const n = Math.max(1, Math.ceil(w / (LOD ? 0.2 : 0.05))), g = new THREE.Group();
     for (let k = 0; k < n; k++) {
       const zc = z - w / 2 + w * (k + 0.5) / n;
       const [x, rot] = onFace(zc, sgn, d * 0.5, y);
@@ -517,7 +520,7 @@ export function buildCar(car) {
   // wydech
   const twin = ['e46', 'impreza', 'mustang', 'golf'].includes(car.model);
   for (const s of twin ? [1, -1] : [1]) {
-    const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.16, 12), chromeMat);
+    const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.16, LOD ? 6 : 12), chromeMat);
     ex.rotation.z = Math.PI / 2; ex.position.set(surfX(s * W * 0.3, -1, ybR + 0.12) - 0.02, ybR + 0.06, s * W * 0.3); inner.add(ex);
   }
 
@@ -606,7 +609,7 @@ export function disposeCar(obj) {
 
 // Uproszczony model (jedna siatka, kolory wierzchołków) dla ruchu ulicznego - mało wywołań rysowania
 export function buildSimpleCarGeometry(car) {
-  const root = buildCar({ ...car, decal: 'none', neon: 'none' });
+  const root = buildCar({ ...car, decal: 'none', neon: 'none', lod: true });
   root.updateMatrixWorld(true);
   const pos = [], nor = [], col = [];
   const c = new THREE.Color();

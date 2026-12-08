@@ -8,6 +8,7 @@ import { Audio } from './audio.js';
 import { initUI } from './ui.js';
 import { Props } from './props.js';
 import { Traffic } from './traffic.js';
+import { StreetLife } from './streetlife.js';
 import { damageEffects } from './cars.js';
 import { Effects } from './effects.js';
 
@@ -153,6 +154,7 @@ class Game {
     await new Promise(r => setTimeout(r, 30));
     this.props = new Props(this.world, this.scene);
     this.traffic = new Traffic(this.world, this.scene, 40);
+    this.street = new StreetLife(this.world, this.scene, this.traffic.templates, this.traffic.mat, this.props);
     this.fx = new Effects(this.scene);
     $('loadText').textContent = 'Wyznaczanie tras wyścigów…';
     $('loadBar').style.width = '90%';
@@ -465,6 +467,7 @@ class Game {
     });
     this.props.update(dt);
     this.world.update(dt);
+    this.street.update(dt, p.x, p.z);
     if (this.world.railway) this.world.railway.collide(p, (sp, nx, nz) => {
       this.audio.crash(sp * 2);
       this.carHit(-nx * p.wid / 2, -nz * p.wid / 2, nx, nz, sp * 1.5);
@@ -533,7 +536,7 @@ class Game {
       // kierunek kamery: za autem, wygładzony
       if (!this._camInit) { this.camH = p.h; this._camInit = true; this.camPos = new THREE.Vector3(); }
       let dh = p.h - this.camH; while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
-      this.camH += dh * Math.min(1, dt * 4);
+      this.camH += dh * Math.min(1, dt * 5.5);
       if (p.speed < -3) { /* przy cofaniu nie obracaj kamery */ }
       const gy = Math.max(p.y, this.world.groundY(p.x - Math.sin(this.camH) * dist, p.z - Math.cos(this.camH) * dist, p.y) - 1);
       pos = new THREE.Vector3(p.x - Math.sin(this.camH) * dist, gy + hgt, p.z - Math.cos(this.camH) * dist);
