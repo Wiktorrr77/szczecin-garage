@@ -28,20 +28,90 @@ function polyArea(p) {
   return a / 2;
 }
 
-function windowTexture() {
-  const cv = document.createElement('canvas');
-  cv.width = 64; cv.height = 64;
+// ---------- fasady: tekstury w wysokiej rozdzielczości (1 przęsło 3.2 m x 1 kondygnacja 3.2 m) ----------
+function facadeTex(draw, w = 256, h = 256) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#3d4a5c'; g.fillRect(18, 14, 28, 36);
-  g.fillStyle = '#6f8099'; g.fillRect(20, 16, 11, 15); g.fillRect(33, 16, 11, 15);
-  g.fillStyle = '#d9d2c4'; g.fillRect(14, 50, 36, 4);
+  draw(g, w, h);
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
   return t;
+}
+function plaster(g, w, h, base = 235) {
+  const d = g.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { const v = base + (hash(i * 1.37) - 0.5) * 14; d.data.set([v, v, v * 0.985, 255], i * 4); }
+  g.putImageData(d, 0, 0);
+}
+function windowPane(g, x, y, w, h, arch) {
+  // rama, szyba z odbiciem nieba, szprosy, parapet
+  g.fillStyle = '#f2efe8'; g.fillRect(x - 5, y - 5, w + 10, h + 10);
+  if (arch) { g.beginPath(); g.arc(x + w / 2, y, w / 2 + 5, Math.PI, 0); g.fill(); }
+  const gr = g.createLinearGradient(0, y - (arch ? w / 2 : 0), 0, y + h);
+  gr.addColorStop(0, '#8fa6bd'); gr.addColorStop(0.45, '#3e5268'); gr.addColorStop(1, '#26313d');
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  if (arch) { g.beginPath(); g.arc(x + w / 2, y, w / 2, Math.PI, 0); g.fill(); }
+  g.fillStyle = '#ece8df';
+  g.fillRect(x + w / 2 - 2, y - (arch ? w / 2 : 0), 4, h + (arch ? w / 2 : 0));
+  g.fillRect(x, y + h * 0.32, w, 4);
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 3, y + 3, w / 2 - 6, h * 0.28);
+  g.fillStyle = '#cfc8b8'; g.fillRect(x - 9, y + h + 4, w + 18, 8);
+  g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x - 9, y + h + 12, w + 18, 3);
+}
+const FACADE_STYLES = [
+  // 0: kamienica z naczółkami i gzymsem kondygnacyjnym
+  () => facadeTex((g, w, h) => {
+    plaster(g, w, h);
+    g.fillStyle = 'rgba(0,0,0,0.07)'; for (let y = 0; y < h; y += 16) g.fillRect(0, y, w, 1.5);
+    windowPane(g, 88, 70, 80, 130, false);
+    g.fillStyle = '#e9e2d3'; g.beginPath(); g.moveTo(74, 58); g.lineTo(128, 30); g.lineTo(182, 58); g.closePath(); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(74, 58, 108, 4);
+    g.fillStyle = '#ddd6c6'; g.fillRect(0, h - 14, w, 14); g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(0, h - 14, w, 3);
+  }),
+  // 1: kamienica z łukowymi oknami i boniowaniem
+  () => facadeTex((g, w, h) => {
+    plaster(g, w, h, 228);
+    g.fillStyle = 'rgba(0,0,0,0.08)'; for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 2);
+    windowPane(g, 90, 92, 76, 118, true);
+    g.fillStyle = '#e4dccb'; g.fillRect(0, 0, 18, h); g.fillRect(w - 18, 0, 18, h);
+    g.fillStyle = '#d8cfbd'; g.fillRect(0, h - 10, w, 10);
+  }),
+  // 2: blok z wielkiej płyty
+  () => facadeTex((g, w, h) => {
+    plaster(g, w, h, 225);
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, 0, w, 2); g.fillRect(0, 0, 2, h);
+    windowPane(g, 40, 70, 176, 110, false);
+    g.fillStyle = '#bdb8ae'; g.fillRect(30, 196, 196, 50);
+    g.fillStyle = 'rgba(0,0,0,0.15)'; g.fillRect(30, 196, 196, 3);
+  }),
+  // 3: cegła (bez barwienia wierzchołkami)
+  () => facadeTex((g, w, h) => {
+    g.fillStyle = '#7a3a2a'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 8) for (let x = -((y / 8) % 2) * 12; x < w; x += 24) {
+      const r = hash(x * 3 + y * 17); g.fillStyle = `rgb(${150 + r * 40},${66 + r * 22},${48 + r * 14})`; g.fillRect(x + 1, y + 1, 22, 6);
+    }
+    windowPane(g, 92, 74, 72, 124, true);
+  }),
+];
+// parter: witryny sklepowe z szyldem (2 przęsła = 6.4 m x 4 m)
+function shopTexture() {
+  return facadeTex((g, w, h) => {
+    plaster(g, w, h, 220);
+    const signs = ['#1f4f8f', '#8f1f2a', '#2f6b3a', '#333333'];
+    for (let k = 0; k < 4; k++) {
+      const x0 = k * 256;
+      g.fillStyle = signs[k]; g.fillRect(x0 + 16, 22, 224, 34);
+      g.fillStyle = '#ffffff'; g.font = 'bold 22px Arial'; g.textAlign = 'center';
+      g.fillText(['PIEKARNIA', 'KWIACIARNIA', 'APTEKA', 'KAWIARNIA'][k], x0 + 128, 47);
+      g.fillStyle = '#2a2d30'; g.fillRect(x0 + 16, 66, 224, 176);
+      const gr = g.createLinearGradient(0, 70, 0, 240); gr.addColorStop(0, '#7d93a8'); gr.addColorStop(1, '#232b33');
+      g.fillStyle = gr; g.fillRect(x0 + 22, 72, 140, 164); g.fillRect(x0 + 172, 72, 62, 164);
+      g.fillStyle = '#c9a25a'; g.fillRect(x0 + 196, 150, 4, 16);
+      g.fillStyle = 'rgba(255,240,200,0.25)'; g.fillRect(x0 + 30, 150, 124, 70);
+    }
+  }, 1024, 256);
 }
 
 const FACADES = ['#e8d9b8', '#d9b99b', '#c9a27e', '#efe6d2', '#bfc6c9', '#e3c7a1', '#c98f76', '#d8d0bd', '#a9b4a0', '#e6dccb', '#b7a48c', '#cfae8a'];
@@ -253,7 +323,26 @@ export class World {
       gp.setXYZ(i, x, this.terrain.at(x, z) - 0.02, z);
     }
     gg.computeVertexNormals();
-    const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
+    // detal nawierzchni: drobna faktura w skali metrów nakładana na mapę gruntu
+    const gmat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
+    const det = (() => {
+      const cv2 = document.createElement('canvas'); cv2.width = cv2.height = 256;
+      const g2 = cv2.getContext('2d'), d = g2.createImageData(256, 256);
+      for (let i = 0; i < 256 * 256; i++) { const x = i % 256, y = (i / 256) | 0; const v = 195 + (hash(i * 0.73) - 0.5) * 100 + (x % 64 === 0 || y % 64 === 0 ? -35 : 0); d.data.set([v, v, v, 255], i * 4); }
+      g2.putImageData(d, 0, 0);
+      const t = new THREE.CanvasTexture(cv2); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+      return t;
+    })();
+    gmat.onBeforeCompile = sh => {
+      sh.uniforms.detailMap = { value: det };
+      sh.uniforms.detailScale = { value: new THREE.Vector2(W / 2, H / 2) };
+      sh.fragmentShader = 'uniform sampler2D detailMap; uniform vec2 detailScale;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+        `#include <map_fragment>
+        float dt = texture2D( detailMap, vMapUv * detailScale ).r / 0.78;
+        float dt2 = texture2D( detailMap, vMapUv * detailScale * 0.137 ).r / 0.78;
+        diffuseColor.rgb *= mix( 1.0, dt * 0.7 + dt2 * 0.3, 0.55 );`);
+    };
+    const ground = new THREE.Mesh(gg, gmat);
     ground.receiveShadow = true;
     this.group.add(ground);
     // zewnętrzny teren
@@ -469,7 +558,16 @@ export class World {
 
   // ---------- budynki ----------
   buildBuildings() {
-    const wallPos = [], wallUv = [], wallCol = [], roofPos = [], roofCol = [];
+    const styles = FACADE_STYLES.map(() => ({ pos: [], uv: [], col: [] }));
+    const shop = { pos: [], uv: [], col: [] }, trim = { pos: [], col: [] };
+    const roofPos = [], roofCol = [];
+    const quad = (o, a, b, cc, d, col, uv) => {
+      o.pos.push(...a, ...b, ...cc, ...a, ...cc, ...d);
+      if (uv) o.uv.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[1], uv[2], uv[3], uv[0], uv[3]);
+      for (let k = 0; k < 6; k++) o.col.push(col.r, col.g, col.b);
+    };
+    const pin = (p, x, z) => { let ins = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { if ((p[i + 1] > z) !== (p[j + 1] > z) && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) ins = !ins; } return ins; };
+    const tc = new THREE.Color(), wc = new THREE.Color();
     const c = new THREE.Color();
     // siatka krawędzi do kolizji
     this.cell = 16;
@@ -511,19 +609,54 @@ export class World {
       const roofC = new THREE.Color().copy(c).multiplyScalar(0.55).lerp(new THREE.Color(0x6b4a3a), 0.4);
       // orientacja: CCW w płaszczyźnie (x,z)
       const ccw = polyArea(p) > 0;
+      // styl fasady: cegła rzadziej, bloki dla wysokich i dużych
+      const big = area > 900 || h > 24;
+      const style = colTag ? (rnd < 0.5 ? 0 : 1) : big ? (rnd < 0.6 ? 2 : 0) : rnd < 0.12 ? 3 : rnd < 0.56 ? 0 : 1;
+      const S = styles[style];
+      const hasShop = h >= 9 && style !== 3 && hash(bi * 7.1) < 0.75;
+      const yG = hasShop ? tSum / n + 4 : y0;
+      wc.copy(style === 3 ? new THREE.Color(0xffffff) : c);
+      tc.copy(c).lerp(new THREE.Color(0xffffff), 0.45);
       let acc = 0;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         let x0 = p[i * 2], z0 = p[i * 2 + 1], x1 = p[j * 2], z1 = p[j * 2 + 1];
         if (!ccw) { [x0, x1] = [x1, x0]; [z0, z1] = [z1, z0]; }
         const len = Math.hypot(x1 - x0, z1 - z0);
-        const u0 = acc / 3.2, u1 = (acc + len) / 3.2; acc += len;
-        const v0 = (y0 - yT + h) / 3.2, v1 = h / 3.2;
-        wallPos.push(x0, y0, z0, x1, y0, z1, x1, yT, z1, x0, y0, z0, x1, yT, z1, x0, yT, z0);
-        wallUv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+        // całe przęsła okienne na ścianie
+        const bays = Math.max(1, Math.round(len / 3.2));
+        const u0 = -acc, u1 = -(acc + bays); acc += bays; // u rośnie w prawo patrząc z zewnątrz
         const shade = 0.85 + 0.15 * Math.abs(Math.sin(Math.atan2(z1 - z0, x1 - x0)));
-        for (let k = 0; k < 6; k++) wallCol.push(c.r * shade, c.g * shade, c.b * shade);
+        const sc = wc.clone().multiplyScalar(shade);
+        quad(S, [x0, yG, z0], [x1, yG, z1], [x1, yT, z1], [x0, yT, z0], sc, [u0, 0, u1, (yT - yG) / 3.2]);
+        if (hasShop) quad(shop, [x0, y0, z0], [x1, y0, z1], [x1, yG, z1], [x0, yG, z0], c.clone().multiplyScalar(shade), [u0 / 4 + (bi % 4) / 4, (y0 - yG) / 4 + 1, u1 / 4 + (bi % 4) / 4, 1]);
+        // gzyms i attyka: listwa wysunięta na zewnątrz
+        let nx = (z1 - z0) / (len || 1), nz = -(x1 - x0) / (len || 1);
+        if (len > 0.5 && pin(p, (x0 + x1) / 2 + nx * 0.2, (z0 + z1) / 2 + nz * 0.2)) { nx = -nx; nz = -nz; }
+        if (len > 0.5 && h > 5) {
+          const o = 0.35, ct = tc.clone().multiplyScalar(shade);
+          quad(trim, [x0 + nx * o, yT - 0.7, z0 + nz * o], [x1 + nx * o, yT - 0.7, z1 + nz * o], [x1 + nx * o, yT + 0.25, z1 + nz * o], [x0 + nx * o, yT + 0.25, z0 + nz * o], ct);
+          quad(trim, [x0, yT - 0.7, z0], [x1, yT - 0.7, z1], [x1 + nx * o, yT - 0.7, z1 + nz * o], [x0 + nx * o, yT - 0.7, z0 + nz * o], ct.clone().multiplyScalar(0.7));
+          quad(trim, [x0 + nx * o, yT + 0.25, z0 + nz * o], [x1 + nx * o, yT + 0.25, z1 + nz * o], [x1, yT + 0.25, z1], [x0, yT + 0.25, z0], ct);
+          if (hasShop) {
+            const o2 = 0.15;
+            quad(trim, [x0 + nx * o2, yG - 0.15, z0 + nz * o2], [x1 + nx * o2, yG - 0.15, z1 + nz * o2], [x1 + nx * o2, yG + 0.2, z1 + nz * o2], [x0 + nx * o2, yG + 0.2, z0 + nz * o2], ct);
+          }
+        }
         addEdge(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1]);
+      }
+      // kominy na dachach kamienic
+      if (h > 8 && h < 30 && area > 60) {
+        let mnx = 1e9, mxx = -1e9, mnz = 1e9, mxz = -1e9;
+        for (let i = 0; i < n; i++) { mnx = Math.min(mnx, p[i * 2]); mxx = Math.max(mxx, p[i * 2]); mnz = Math.min(mnz, p[i * 2 + 1]); mxz = Math.max(mxz, p[i * 2 + 1]); }
+        for (let k = 0; k < 3; k++) {
+          const kx = (mnx + mxx) / 2 + (hash(bi * 3 + k) - 0.5) * 0.8 * (mxx - mnx), kz = (mnz + mxz) / 2 + (hash(bi * 5 + k) - 0.5) * 0.8 * (mxz - mnz);
+          if (!pin(p, kx, kz)) continue;
+          const cw = 0.35, ch = 1.6, kc = new THREE.Color(0x8a4f3c);
+          for (const [ax, az, bx2, bz2] of [[-cw, -cw, cw, -cw], [cw, -cw, cw, cw], [cw, cw, -cw, cw], [-cw, cw, -cw, -cw]])
+            quad(trim, [kx + ax, yT, kz + az], [kx + bx2, yT, kz + bz2], [kx + bx2, yT + ch, kz + bz2], [kx + ax, yT + ch, kz + az], kc);
+          quad(trim, [kx - cw, yT + ch, kz - cw], [kx + cw, yT + ch, kz - cw], [kx + cw, yT + ch, kz + cw], [kx - cw, yT + ch, kz + cw], new THREE.Color(0x3a3a3a));
+        }
       }
       // dach
       const contour = [];
@@ -535,14 +668,21 @@ export class World {
         for (const k of [a, b, d]) { roofPos.push(contour[k].x, yT, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
       }
     }
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(wallPos, 3));
-    wg.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
-    wg.setAttribute('color', new THREE.Float32BufferAttribute(wallCol, 3));
-    wg.computeVertexNormals();
-    const walls = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ map: windowTexture(), vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
-    walls.castShadow = true; walls.receiveShadow = true;
-    this.group.add(walls);
+    const mkMesh = (o, map) => {
+      if (!o.pos.length) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3));
+      if (o.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: map || null, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }));
+      m.castShadow = true; m.receiveShadow = true;
+      this.group.add(m);
+    };
+    styles.forEach((o, k) => mkMesh(o, FACADE_STYLES[k]()));
+    const st = shopTexture(); st.wrapT = THREE.ClampToEdgeWrapping;
+    mkMesh(shop, st);
+    mkMesh(trim, null);
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(roofPos, 3));
     rg.setAttribute('color', new THREE.Float32BufferAttribute(roofCol, 3));

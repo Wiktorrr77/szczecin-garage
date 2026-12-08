@@ -84,9 +84,9 @@ export class CarPhysics {
 
     // --- kierownica ---
     const spd = Math.abs(this.u);
-    const maxSteer = Math.min(0.6, 1.2 * mu * G * this.L * (0.9 + 0.1 * s.handling) / Math.max(1, spd * spd));
+    const maxSteer = Math.min(0.68, 2.0 * mu * G * this.L * (0.9 + 0.1 * s.handling) / Math.max(1, spd * spd) + 0.03);
     const target = clamp(input.steer, -1, 1) * maxSteer;
-    const steerRate = (2.2 + 2.2 * s.handling) * (Math.abs(target) < Math.abs(this.steer) ? 1.6 : 1);
+    const steerRate = (3.2 + 2.4 * s.handling) * (Math.abs(target) < Math.abs(this.steer) ? 1.6 : 1);
     this.steer += clamp(target - this.steer, -steerRate * dt, steerRate * dt);
     const delta = -this.steer + dmg.pull * 0.04; // + w lewo
 
@@ -125,8 +125,9 @@ export class CarPhysics {
     const uAbs = Math.max(spd, 0.5);
     const af = delta * sgn - Math.atan2(this.v + this.a * this.r, uAbs);
     const ar = -Math.atan2(this.v - this.b * this.r, uAbs);
-    const Fyf = latF * Math.sin(C * Math.atan(B * af));
-    const Fyr = latR * Math.sin(C * Math.atan(B * ar));
+    const GRIP = input.handbrake ? 1 : 1.35; // docisk/arcade: auto trzyma się drogi
+    const Fyf = latF * GRIP * Math.sin(C * Math.atan(B * af));
+    const Fyr = latR * GRIP * Math.sin(C * Math.atan(B * ar));
 
     // --- równania ruchu ---
     const cd = Math.cos(delta), sd = Math.sin(delta);
@@ -147,8 +148,11 @@ export class CarPhysics {
     // drobne tłumienie + asystent stabilności (bez ręcznego): ogranicza obrót ponad to, co wynika ze skrętu
     this.r *= 1 - 0.6 * dt;
     if (!input.handbrake && blend > 0) {
-      const rMax = Math.abs(this.u * Math.tan(delta) / this.L) * 1.25 + 0.15;
-      if (Math.abs(this.r) > rMax) this.r += (Math.sign(this.r) * rMax - this.r) * Math.min(1, dt * 2.5);
+      // asystent przyczepności: obrót dąży do toru wynikającego ze skrętu (ograniczonego przyczepnością), poślizg boczny gaśnie
+      const rCap = mu * G * 1.45 / Math.max(2, spd);
+      const rT = clamp(rKin, -rCap, rCap);
+      this.r += (rT - this.r) * Math.min(1, dt * 5);
+      this.v *= Math.max(0, 1 - dt * 4.5);
     }
     this.ax = du; this.ay = dv + this.u * this.r;
 

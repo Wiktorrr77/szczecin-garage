@@ -412,7 +412,7 @@ class Game {
     const fps = q.n / q.t; q.t = 0; q.n = 0;
     if (fps < 38 && q.level === 0) { q.level = 1; this.renderer.setPixelRatio(1); this.resize(); }
     else if (fps < 30 && q.level === 1) { q.level = 2; this.sun.castShadow = false; this.scene.fog.far = 600; this.camera.far = 900; this.camera.updateProjectionMatrix(); }
-    else if (fps < 24 && q.level === 2) { q.level = 3; this.renderer.setPixelRatio(0.75); this.resize(); }
+    else if (fps < 24 && q.level === 2) { q.level = 3; this.scene.fog.far = 450; this.camera.far = 650; this.camera.updateProjectionMatrix(); } // rozdzielczość zostaje (bez "pikseli")
   }
 
   updateShowroom(dt) {

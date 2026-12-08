@@ -8,6 +8,35 @@ const STREET_TREES = /^(primary|secondary|tertiary|residential|unclassified)$/;
 const LAMP_ROADS = /^(trunk|primary|secondary|tertiary|residential|unclassified|living_street|pedestrian)$/;
 const ROAD_W = { trunk: 15, primary: 14, secondary: 12, tertiary: 10, residential: 8, unclassified: 7, living_street: 6, pedestrian: 6 };
 
+function mergeVertices(g) {
+  // proste scalanie wierzchołków o tych samych pozycjach (gładkie normalne)
+  const p = g.attributes.position, uv = g.attributes.uv, map = new Map(), pos = [], uvs = [], idx = [];
+  for (let i = 0; i < p.count; i++) {
+    const k = p.getX(i).toFixed(3) + ',' + p.getY(i).toFixed(3) + ',' + p.getZ(i).toFixed(3);
+    let id = map.get(k);
+    if (id === undefined) { id = pos.length / 3; map.set(k, id); pos.push(p.getX(i), p.getY(i), p.getZ(i)); uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0); }
+    idx.push(id);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  out.setIndex(idx);
+  return out;
+}
+function leafTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#c8d8c0'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {
+    const x = hash(i * 1.3) * 256, y = hash(i * 2.7) * 256, r = 2 + hash(i * 3.1) * 5, l = 55 + hash(i * 4.9) * 45;
+    g.fillStyle = `hsl(${90 + hash(i) * 30},40%,${l}%)`;
+    g.beginPath(); g.ellipse(x, y, r, r * 0.6, hash(i * 5.3) * 3, 0, 7); g.fill();
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class Props {
   constructor(world, scene) {
     this.world = world;
@@ -97,12 +126,23 @@ export class Props {
     const trees = this.items.filter(p => p.type === 'tree'), lamps = this.items.filter(p => p.type === 'lamp');
     this.trees = trees; this.lamps = lamps;
     // drzewo: pień + dwie bryły korony (różne odcienie przez kolor instancji)
-    const trunkG = new THREE.CylinderGeometry(0.2, 0.32, 3.2, 6); trunkG.translate(0, 1.6, 0);
-    const crownG = new THREE.IcosahedronGeometry(2.4, 0); crownG.translate(0, 4.8, 0);
-    const crown2 = new THREE.IcosahedronGeometry(1.7, 0); crown2.translate(0.6, 6.2, 0.3);
+    const trunkG = new THREE.CylinderGeometry(0.18, 0.3, 3.4, 10); trunkG.translate(0, 1.6, 0);
+    // korona: dwie nieregularne, gładko cieniowane bryły z teksturą liści
+    const lumpy = (r, seed) => {
+      const g = new THREE.IcosahedronGeometry(r, 1), pp = g.attributes.position, v = new THREE.Vector3();
+      for (let i = 0; i < pp.count; i++) {
+        v.fromBufferAttribute(pp, i);
+        const k = 1 + 0.16 * Math.sin(v.x * 2.1 + seed) * Math.cos(v.z * 1.7 + seed * 2) + 0.08 * Math.sin(v.y * 3.3 + seed);
+        v.multiplyScalar(k); v.y *= 0.85; pp.setXYZ(i, v.x, v.y, v.z);
+      }
+      g.deleteAttribute('normal'); const m = mergeVertices(g); m.computeVertexNormals();
+      return m.toNonIndexed();
+    };
+    const crownG = lumpy(2.5, 1); crownG.translate(0, 4.9, 0);
+    const crown2 = lumpy(1.8, 4); crown2.translate(0.7, 6.3, 0.4);
     const crownM = mergeGeoms([crownG, crown2]);
     this.trunkMesh = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 }), trees.length);
-    this.crownMesh = new THREE.InstancedMesh(crownM, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), trees.length);
+    this.crownMesh = new THREE.InstancedMesh(crownM, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, map: leafTexture() }), trees.length);
     const col = new THREE.Color();
     trees.forEach((p, i) => {
       p.idx = i;
@@ -203,14 +243,17 @@ export class Props {
 }
 
 export function mergeGeoms(list) {
-  const pos = [], nor = [];
+  const pos = [], nor = [], uv = [];
+  const withUv = list.every(g => g.attributes.uv);
   for (let g of list) {
     g = g.index ? g.toNonIndexed() : g;
     pos.push(...g.attributes.position.array);
     nor.push(...g.attributes.normal.array);
+    if (withUv) uv.push(...g.attributes.uv.array);
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  if (withUv) out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return out;
 }
