@@ -119,3 +119,19 @@ input[type=color] { width: 44px; height: 34px; border: 0; background: none; padd
 #dmg { position: absolute; right: 28px; bottom: 128px; font-size: 15px; text-shadow: 0 2px 4px #000; }
 .previewBar { background: #2a2410; border: 2px solid #ffcc00; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
 .opt.pv { border-color: #2fd0ff; background: #1b2d3a; }
+
+/* łańcuch umiejętności (styl Forza Horizon) */
+#skill { position: absolute; top: 64px; left: 50%; transform: translateX(-50%) scale(.9); text-align: center; opacity: 0; transition: opacity .25s, transform .25s; text-shadow: 0 2px 8px #000; min-width: 220px; }
+#skill.show { opacity: 1; transform: translateX(-50%) scale(1); }
+#skill .sk { font-size: 15px; font-weight: 800; letter-spacing: 2px; color: #ffd34a; }
+#skill .sk b { color: #fff; }
+#skill .ch { font-size: 40px; font-weight: 900; color: #fff; line-height: 1.1; }
+#skill .ch span { font-size: 22px; color: #ff7a2f; margin-left: 6px; }
+#skill .bar { height: 4px; background: #0006; border-radius: 2px; margin: 4px auto 0; width: 200px; overflow: hidden; }
+#skill .bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff7a2f, #ffd34a); }
+/* nitro */
+#nitro { position: absolute; right: 26px; bottom: 160px; width: 170px; height: 12px; background: #0008; border: 1px solid #fff4; border-radius: 6px; overflow: hidden; }
+#nitro i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #1e6cff, #5fd0ff); transition: box-shadow .2s; }
+#nitro span { position: absolute; right: 4px; top: -1px; font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #fff; text-shadow: 0 1px 2px #000; }
+#nitro.on { box-shadow: 0 0 14px #4fb4ff; border-color: #8fd4ff; }
+#nitro.on i { background: linear-gradient(90deg, #5fd0ff, #ffffff); }

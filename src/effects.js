@@ -43,6 +43,15 @@ export class Effects {
     this.skid.frustumCulled = false;
     scene.add(this.skid);
     this.skidN = 0; this.skidCount = 0; this.lastWheels = null;
+
+    // płomień nitro z wydechu
+    this.flames = [];
+    for (let i = 0; i < 2; i++) {
+      const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0x4fa8ff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      f.visible = core.visible = false; scene.add(f, core);
+      this.flames.push({ f, core });
+    }
   }
 
   clear() {
@@ -79,6 +88,18 @@ export class Effects {
 
   update(dt, phys, inp) {
     this.baseY = phys.y;
+    {
+      const on = !!(inp && inp.boost), fx = Math.sin(phys.h), fz = Math.cos(phys.h), lx = Math.cos(phys.h), lz = -Math.sin(phys.h);
+      this.flames.forEach((q, i) => {
+        q.f.visible = q.core.visible = on;
+        if (!on) return;
+        const side = (i ? 1 : -1) * phys.wid * 0.22, back = phys.len * 0.5 + 0.35 - (phys.L / 2 - phys.b);
+        const fl = 0.8 + Math.random() * 0.5;
+        const x = phys.x - fx * back + lx * side, z = phys.z - fz * back + lz * side, y = phys.y + 0.35;
+        q.f.position.set(x - fx * 0.5 * fl, y, z - fz * 0.5 * fl); q.f.scale.set(1.3 * fl, 0.9 * fl, 1);
+        q.core.position.set(x - fx * 0.15, y, z - fz * 0.15); q.core.scale.setScalar(0.45 * fl);
+      });
+    }
     // dym
     const dmg = phys.dmg;
     const fx = Math.sin(phys.h), fz = Math.cos(phys.h);

@@ -67,12 +67,15 @@
         <tr><td>S / ↓</td><td>Hamulec / wsteczny</td></tr>
         <tr><td>A D / ← →</td><td>Skręt</td></tr>
         <tr><td>Spacja</td><td>Ręczny (drift)</td></tr>
+        <tr><td>Shift</td><td>Nitro (ładuje się z łańcucha umiejętności)</td></tr>
         <tr><td>C</td><td>Zmiana kamery</td></tr>
         <tr><td>R</td><td>Powrót na drogę</td></tr>
         <tr><td>M</td><td>Wycisz dźwięk</td></tr>
         <tr><td>Esc / P</td><td>Pauza</td></tr>
       </table>
       <p class="small">Wygrywaj wyścigi, zarabiaj złotówki i wydawaj je w garażu na tuning oraz w salonie na nowe auta. Postęp zapisuje się automatycznie w przeglądarce.</p>
+      <p class="small"><b>Łańcuch umiejętności:</b> drift, mijanie aut o włos, jazda powyżej 110 km/h i demolka dają punkty z rosnącym mnożnikiem (do x10). Po 3 s spokoju łańcuch zamienia się na złotówki, a stłuczka go przerywa. Punkty ładują nitro.</p>
+      <p class="small"><b>Złote Gryfy:</b> w centrum ukrytych jest 30 monet z gryfem (herb Szczecina), widocznych z daleka jako złote kolumny światła i jako żółte kropki na minimapie. Każdy daje +500 zł.</p>
       <p class="small">Mapa: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL). Grafika 3D: three.js.</p>
       <p class="small">Tekstury i zdjęcie nieba: <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> i <a href="https://ambientcg.com" target="_blank" rel="noopener">ambientCG</a> (CC0).</p>
       <p class="small">Modele aut (licencja <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, ze Sketchfab, przeskalowane i zoptymalizowane, z możliwością zmiany lakieru i felg):</p>
@@ -86,11 +89,13 @@
     <div id="street"></div>
     <div id="countdown"></div>
     <div id="toast"></div>
+    <div id="skill"></div>
+    <div id="nitro"><i></i><span>NITRO · Shift</span></div>
     <canvas id="minimap" width="220" height="220"></canvas>
     <div id="dmg"></div>
     <div id="speedo"><div id="speed">0</div><div class="unit">km/h</div><div id="gear">1</div></div>
     <div id="arrow">➤</div>
-    <div id="hint">Esc – pauza · C – kamera · R – na drogę</div>
+    <div id="hint">Esc – pauza · C – kamera · R – na drogę · Shift – nitro</div>
     <div id="osmCredit">© OpenStreetMap contributors</div>
     <div id="touch" class="hidden">
       <div class="tl"><button data-key="ArrowLeft">◀</button><button data-key="ArrowRight">▶</button></div>

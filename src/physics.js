@@ -95,7 +95,7 @@ export class CarPhysics {
     const thr = input.throttle, brk = input.brake;
     let Fdrive = 0, Fbrake = 0;
     if (thr > 0) {
-      if (this.u > -0.5) Fdrive = Math.min(m * G * 1.2, s.power * 1000 * dmg.power * thr / Math.max(spd, 4));
+      if (this.u > -0.5) Fdrive = Math.min(m * G * 1.2, s.power * 1000 * dmg.power * thr * (input.boost || 1) / Math.max(spd, 4)) * (input.boost ? 1.25 : 1);
       else Fbrake += m * G * 0.9 * s.brake * thr;
     }
     if (brk > 0) {

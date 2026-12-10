@@ -13,6 +13,8 @@ import { StreetLife } from './streetlife.js';
 import { Furniture } from './furniture.js';
 import { damageEffects } from './cars.js';
 import { Effects } from './effects.js';
+import { Skills } from './skills.js';
+import { Collectibles } from './collect.js';
 
 const _SUN = { x: 0.43, y: 0.86, z: 0.27 };
 const $ = id => document.getElementById(id);
@@ -180,6 +182,8 @@ class Game {
     this.traffic = new Traffic(this.world, this.scene, 40);
     this.street = new StreetLife(this.world, this.scene, this.traffic.templates, this.traffic.mat, this.props);
     this.fx = new Effects(this.scene);
+    this.skills = new Skills(this);
+    this.collect = new Collectibles(this);
     $('loadText').textContent = 'Wyznaczanie tras wyścigów…';
     $('loadBar').style.width = '90%';
     await new Promise(r => setTimeout(r, 30));
@@ -224,6 +228,8 @@ class Game {
     this.traffic.setEnabled(true);
     this.fx.clear();
     this._dmgWarn = {};
+    if (this.skills) this.skills.reset();
+    if (this.collect) { this.collect.refresh(); this.collect.group.visible = !this.race; }
   }
 
   // uderzenie w auto gracza: px,pz punkt styku względem środka (świat), n normalna od przeszkody do auta
@@ -254,6 +260,7 @@ class Game {
     else if (d.front >= 40 && !w.eng) { w.eng = 1; this.toast('🔧 Silnik uszkodzony – spadek mocy', 3000); }
     else if ((d.left >= 40 || d.right >= 40) && !w.susp) { w.susp = 1; this.toast('🔧 Zawieszenie krzywe – auto ściąga', 3000); }
     this._saveT = 1;
+    if (speed > 5 && this.skills) this.skills.crash();
   }
 
   startDrive() {
@@ -408,13 +415,15 @@ class Game {
     let brake = (k.KeyS || k.ArrowDown) ? 1 : 0;
     let steer = ((k.KeyD || k.ArrowRight) ? 1 : 0) - ((k.KeyA || k.ArrowLeft) ? 1 : 0);
     let handbrake = !!k.Space;
+    let nitro = !!(k.ShiftLeft || k.ShiftRight);
     if (pad) {
       throttle = Math.max(throttle, pad.buttons[7]?.value || 0);
       brake = Math.max(brake, pad.buttons[6]?.value || 0);
       if (Math.abs(pad.axes[0]) > 0.12) steer = pad.axes[0];
       handbrake = handbrake || pad.buttons[0]?.pressed;
+      nitro = nitro || pad.buttons[1]?.pressed || pad.buttons[5]?.pressed;
     }
-    return { throttle, brake, steer, handbrake };
+    return { throttle, brake, steer, handbrake, nitro };
   }
 
   // ---------------- pętla gry ----------------
@@ -467,6 +476,9 @@ class Game {
     const racing = this.race && this.race.countdown <= 0 && !this.race.finished;
     if (this.race && (this.race.countdown > 0)) inp = { throttle: 0, brake: 1, steer: 0, handbrake: false };
     if (this.race && this.race.finished) inp = { throttle: 0, brake: 0.4, steer: 0, handbrake: false };
+    // nitro: łańcuch umiejętności ładuje, Shift spala
+    this.skills.update(dt, p, inp);
+    if (this.skills.boost) { inp = { ...inp, throttle: 1, brake: 0, boost: 1.7 }; }
     // pod-kroki fizyki
     const steps = Math.ceil(dt / (1 / 120));
     for (let i = 0; i < steps; i++) p.update(dt / steps, inp, this.world);
@@ -487,7 +499,7 @@ class Game {
       this.audio.crash(sp * (prop.type === 'tree' ? 1.5 : 0.8));
       const fx = Math.sin(p.h), fz = Math.cos(p.h);
       this.carHit(fx * off - nx * p.wid / 2, fz * off - nz * p.wid / 2, nx, nz, sp, prop.type === 'lamp' ? 0.6 : 1);
-      if (broke) this.fx.debris(prop.x, prop.z, prop.type);
+      if (broke) { this.fx.debris(prop.x, prop.z, prop.type); this.skills.demolish(prop.type); }
     });
     this.props.update(dt);
     this.world.update(dt);
@@ -510,6 +522,7 @@ class Game {
     }
     if (this._saveT > 0 && (this._saveT -= dt) <= 0) this.persist();
     this.fx.update(dt, p, inp);
+    if (!this.race) this.collect.update(dt, p);
 
     // model gracza
     const m = this.playerMesh;
@@ -575,7 +588,7 @@ class Game {
       }
       c.lookAt(look);
     }
-    const fov = 62 + Math.min(14, sp * 0.22);
+    const fov = 62 + Math.min(14, sp * 0.22) + (this.skills && this.skills.boost ? 10 : 0);
     if (Math.abs(c.fov - fov) > 0.1) { c.fov += (fov - c.fov) * Math.min(1, dt * 3); c.updateProjectionMatrix(); }
   }
 
@@ -631,6 +644,9 @@ class Game {
       g.fillStyle = '#ffcc00'; g.beginPath(); g.arc(tx(cp.x), tz(cp.z), 5, 0, 7); g.fill();
       g.fillStyle = '#ff3b3b';
       for (const a of r.ai) { g.beginPath(); g.arc(tx(a.mesh.position.x), tz(a.mesh.position.z), 3.5, 0, 7); g.fill(); }
+    } else if (this.collect) {
+      g.fillStyle = '#ffd700'; g.strokeStyle = '#7a5206'; g.lineWidth = 1.2;
+      for (const it of this.collect.remaining()) { g.beginPath(); g.arc(tx(it.x), tz(it.z), 4, 0, 7); g.fill(); g.stroke(); }
     }
     g.restore();
     // gracz
