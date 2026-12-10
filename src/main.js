@@ -107,6 +107,45 @@ class Game {
     this.hemi.intensity = 0.45;
   }
 
+  // tryb nocny (klawisz N): ciemne niebo, świecące okna i latarnie, reflektory auta
+  setNight(on) {
+    this.night = on;
+    const s = this.scene;
+    s.backgroundIntensity = on ? 0.035 : 1.0;
+    s.environmentIntensity = on ? 0.1 : 0.75;
+    s.fog.color.set(on ? 0x0c1220 : 0xaeb6c4);
+    this.sun.color.set(on ? 0x8fa8ff : 0xfff0d8); this.sun.intensity = on ? 0.28 : 2.6;
+    this.hemi.intensity = on ? 0.12 : 0.45;
+    this.renderer.toneMappingExposure = on ? 1.25 : 1.05;
+    this.world.setNight(on); this.props.setNight(on);
+    if (!this.headL) {
+      this.headL = new THREE.SpotLight(0xfff1d6, 0, 60, 0.5, 0.5, 1.3);
+      this.headL.castShadow = false;
+      this.scene.add(this.headL, this.headL.target);
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,245,220,0.6)'); gr.addColorStop(1, 'rgba(255,240,200,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(cv);
+      this.headGlow = [0, 1].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, color: 0xfff3dc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.setScalar(1.1); this.scene.add(sp); return sp; });
+      this.tailGlow = [0, 1].map(() => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, color: 0xff2a1a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.setScalar(0.8); this.scene.add(sp); return sp; });
+    }
+    this.headL.intensity = on ? 420 : 0;
+    for (const sp of [...this.headGlow, ...this.tailGlow]) sp.visible = on;
+  }
+
+  updateHeadlight() {
+    if (!this.night || !this.headL) return;
+    const p = this.phys, fx = Math.sin(p.h), fz = Math.cos(p.h), lx = Math.cos(p.h), lz = -Math.sin(p.h);
+    const mo = p.L / 2 - p.b, cx = p.x + fx * mo, cz = p.z + fz * mo;
+    const fr = p.len / 2 - 0.05, w = p.wid * 0.36;
+    this.headL.position.set(cx + fx * fr, p.y + 0.8, cz + fz * fr);
+    this.headL.target.position.set(cx + fx * 30, p.y - 1.5, cz + fz * 30);
+    this.headGlow.forEach((sp, i) => sp.position.set(cx + fx * (fr + 0.05) + lx * w * (i ? 1 : -1), p.y + 0.7, cz + fz * (fr + 0.05) + lz * w * (i ? 1 : -1)));
+    const brake = this._brk ? 0.85 : 0.45;
+    this.tailGlow.forEach((sp, i) => { sp.position.set(cx - fx * (fr + 0.05) + lx * w * (i ? 1 : -1), p.y + 0.8, cz - fz * (fr + 0.05) + lz * w * (i ? 1 : -1)); sp.scale.setScalar(brake); });
+  }
+
   setupShowroom() {
     const s = this.show = new THREE.Scene();
     s.background = new THREE.Color(0x15181f);
@@ -376,6 +415,7 @@ class Game {
       if ((e.code === 'Escape' || e.code === 'KeyP') && (city || this.state === 'pause')) this.togglePause();
       if (!city) return;
       if (e.code === 'KeyC') this.camMode = (this.camMode + 1) % 3;
+      if (e.code === 'KeyN') { this.setNight(!this.night); this.toast(this.night ? '🌙 Noc nad Szczecinem' : '☀️ Dzień', 1800); }
       if (e.code === 'KeyR') { this.resetToRoad(); this.toast('Powrót na drogę'); }
       if (e.code === 'KeyM') this.toast(this.audio.toggleMute() ? 'Dźwięk wyłączony' : 'Dźwięk włączony');
     });
@@ -530,6 +570,8 @@ class Game {
     const mo = p.L / 2 - p.b;
     m.position.set(p.x + Math.sin(p.h) * mo, p.y, p.z + Math.cos(p.h) * mo);
     m.rotation.set(-p.slopePitch, p.h, p.slopeRoll, 'YXZ');
+    this._brk = inp.brake > 0 && p.u > 0.5;
+    this.updateHeadlight();
     const ud = m.userData;
     for (const w of ud.wheels) w.rotation.x = p.wheelSpin;
     for (const pv of ud.pivots) pv.rotation.y = -p.steer;

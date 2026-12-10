@@ -112,6 +112,32 @@ const FACADE_STYLES = [
     windowPane(g, 92, 74, 72, 124, true);
   }),
 ];
+// noc: mapy świecących okien (te same prostokąty co windowPane w stylach fasad)
+const NIGHT_WINS = [[88, 70, 80, 130, 0], [90, 92, 76, 118, 1], [40, 70, 176, 110, 0], [92, 74, 72, 124, 1]];
+function nightWindowTex(k) {
+  const [x, y, w, h, arch] = NIGHT_WINS[k];
+  return facadeTex((g) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256);
+    const gr = g.createLinearGradient(0, y - (arch ? w / 2 : 0), 0, y + h); gr.addColorStop(0, '#ffc477'); gr.addColorStop(1, '#ffe2b0');
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    if (arch) { g.beginPath(); g.arc(x + w / 2, y, w / 2, Math.PI, 0); g.fill(); }
+    g.fillStyle = '#000'; g.fillRect(x + w / 2 - 2, y - (arch ? w / 2 : 0), 4, h + (arch ? w / 2 : 0)); g.fillRect(x, y + h * 0.32, w, 4);
+    // zasłona w części okien
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x, y, w * 0.22, h);
+  });
+}
+function nightShopTex(src, n) {
+  return facadeTex((g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    const K = src.width / w;
+    for (let k = 0; k < n; k++) {
+      const x0 = k * 256;
+      g.drawImage(src, (x0 + 12) * K, 18 * K, 232 * K, 40 * K, x0 + 12, 18, 232, 40);
+      g.globalAlpha = 0.9; g.drawImage(src, (x0 + 12) * K, 66 * K, 232 * K, 180 * K, x0 + 12, 66, 232, 180);
+      g.fillStyle = 'rgba(255,214,150,0.35)'; g.fillRect(x0 + 12, 66, 232, 180); g.globalAlpha = 1;
+    }
+  }, 256 * n, 256);
+}
 // parter: witryny sklepowe z szyldem (2 przęsła = 6.4 m x 4 m)
 const SHOPS = [
   ['PIEKARNIA', '#7a4a1f', 'bread'], ['KWIACIARNIA', '#2f6b3a', 'flowers'], ['APTEKA', '#1d7a46', 'cross'], ['KAWIARNIA', '#3b2a22', 'cups'],
@@ -280,6 +306,9 @@ export class World {
     this.buildCrossings();
   }
 
+  setNight(on) {
+    for (const m of this.nightMats || []) { m.emissive.set(on ? 0xffffff : 0x000000); m.emissiveIntensity = on ? 1.1 : 0; }
+  }
   update(dt) {
     if (this.waterMat) this.waterMat.userData.time.value += dt;
     if (this.railway && this.railway.update) this.railway.update(dt);
@@ -867,20 +896,31 @@ export class World {
         for (const k of [a, b, d]) { roofPos.push(contour[k].x, roofY, contour[k].y); roofCol.push(roofC.r, roofC.g, roofC.b); }
       }
     }
-    const mkMesh = (o, map) => {
+    this.nightMats = [];
+    const mkMesh = (o, map, nightMap, perBay) => {
       if (!o.pos.length) return;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3));
       if (o.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
       g.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3));
       g.computeVertexNormals();
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: map || null, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }));
+      const mat = new THREE.MeshStandardMaterial({ map: map || null, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
+      if (nightMap) {
+        mat.emissiveMap = nightMap; mat.emissive.set(0x000000);
+        // co które okno świeci: losowo dla każdego przęsła i kondygnacji
+        if (perBay) mat.onBeforeCompile = sh => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= step(0.45, fract(sin(dot(floor(vEmissiveMapUv), vec2(12.9898, 78.233))) * 43758.5453));');
+        };
+        this.nightMats.push(mat);
+      }
+      const m = new THREE.Mesh(g, mat);
       m.castShadow = true; m.receiveShadow = true;
       this.group.add(m);
     };
-    styles.forEach((o, k) => mkMesh(o, FACADE_STYLES[k]()));
+    styles.forEach((o, k) => mkMesh(o, FACADE_STYLES[k](), nightWindowTex(k), true));
     const st = shopTexture(); st.wrapT = THREE.ClampToEdgeWrapping;
-    mkMesh(shop, st);
+    const nst = nightShopTex(st.image, SHOPS.length); nst.wrapT = THREE.ClampToEdgeWrapping;
+    mkMesh(shop, st, nst, false);
     mkMesh(trim, null);
     const rt = tex('roof');
     if (rt) mkMesh(tiles, rt); else { tiles.uv = null; mkMesh(tiles, null); }

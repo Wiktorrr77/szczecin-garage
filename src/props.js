@@ -226,7 +226,37 @@ export class Props {
   writeMatrix(p) {
     const m = this.matrixFor(p, new THREE.Matrix4());
     if (p.type === 'tree') { this.trunkMesh.setMatrixAt(p.idx, m); this.crownMesh.setMatrixAt(p.idx, m); }
-    else { this.poleMesh.setMatrixAt(p.idx, m); this.headMesh.setMatrixAt(p.idx, m); }
+    else {
+      this.poleMesh.setMatrixAt(p.idx, m); this.headMesh.setMatrixAt(p.idx, m);
+      if (this.pools) { // zgaszona po przewróceniu
+        const off = p.state > 0;
+        this.pools.setMatrixAt(p.idx, off ? new THREE.Matrix4().makeScale(0, 0, 0) : m);
+        const v = new THREE.Vector3(0, 5.7, 1.3).applyMatrix4(m);
+        this.glowPos.set(off ? [0, -999, 0] : [v.x, v.y, v.z], p.idx * 3);
+        this.pools.instanceMatrix.needsUpdate = true; this.glow.geometry.attributes.position.needsUpdate = true;
+      }
+    }
+  }
+  // noc: świecące oprawy, plamy światła na chodniku i poświata
+  setNight(on) {
+    this.headMesh.material.emissiveIntensity = on ? 7 : 0.5;
+    if (on && !this.pools) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const g = cv.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,214,150,1)'); gr.addColorStop(0.45, 'rgba(255,190,110,0.45)'); gr.addColorStop(1, 'rgba(255,170,90,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+      const pg = new THREE.PlaneGeometry(13, 13); pg.rotateX(-Math.PI / 2); pg.translate(0, 0.3, 1.8);
+      this.pools = new THREE.InstancedMesh(pg, new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), this.lamps.length);
+      this.pools.frustumCulled = false; this.pools.renderOrder = 2;
+      this.glowPos = new Float32Array(this.lamps.length * 3);
+      const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(this.glowPos, 3));
+      this.glow = new THREE.Points(gg, new THREE.PointsMaterial({ map: t, size: 3.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe0b0 }));
+      this.glow.frustumCulled = false;
+      this.scene.add(this.pools, this.glow);
+      for (const p of this.lamps) this.writeMatrix(p);
+    }
+    if (this.pools) this.pools.visible = this.glow.visible = on;
   }
   flush() {
     for (const m of [this.trunkMesh, this.crownMesh, this.poleMesh, this.headMesh]) m.instanceMatrix.needsUpdate = true;
